@@ -23,7 +23,8 @@ Service:
   setup                  create config, database, tokens and the approval passphrase (needs a terminal)
   serve                  run the service in the foreground
   start | stop | status  run in the background, stop it, show what needs you
-  open                   print a one-time sign-in link for the dashboard (valid 60 s)
+  open [--lan]           print a one-time sign-in link for the dashboard (valid 60 s); --lan makes a link and QR code for a phone
+  lan [on <ip> | off]    show or change LAN access (needs the passphrase; takes effect after: waves restart)
   doctor                 check the environment, database and audit chain
   update                 replace this binary with the newest release; waves update -h lists the options
 

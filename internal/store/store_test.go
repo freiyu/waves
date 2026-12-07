@@ -495,3 +495,53 @@ func TestRestoreAfterAnInterruptedRestore(t *testing.T) {
 		t.Fatalf("the leftover journal is still there: %v", err)
 	}
 }
+
+// Migration 0006 on a database that already holds sessions: they keep working, get a public ref and read as loopback
+// sessions, and a made-up `via` is refused.
+func TestMigration0006OnAPopulatedDatabase(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "waves.db")
+	w, err := sql.Open("sqlite", dsn(path, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	ms, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ms) < 6 || ms[5].version != 6 {
+		t.Fatal("migration 6 not present")
+	}
+	if err := migrateWith(ctx, w, path, ms[:5]); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b"} {
+		if _, err := w.Exec(`INSERT INTO sessions(id_hash, csrf_hash, client, created_at, expires_at) VALUES (?, 'c', 'dashboard', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z')`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := migrateWith(ctx, w, path, ms); err != nil {
+		t.Fatalf("0006 on a populated database: %v", err)
+	}
+	rows, err := w.Query(`SELECT ref, device, via, last_seen_at FROM sessions`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var ref, dev, via string
+		var last sql.NullString
+		if err := rows.Scan(&ref, &dev, &via, &last); err != nil || len(ref) != 16 || dev != "" || via != "loopback" || last.Valid || seen[ref] {
+			t.Fatalf("old session after migration: %q %q %q %v %v", ref, dev, via, last, err)
+		}
+		seen[ref] = true
+	}
+	if len(seen) != 2 {
+		t.Fatalf("sessions: %d", len(seen))
+	}
+	if _, err := w.Exec(`INSERT INTO sessions(id_hash, csrf_hash, client, created_at, expires_at, via) VALUES ('x','c','dashboard','2026-01-01T00:00:00Z','2026-01-02T00:00:00Z','wan')`); err == nil {
+		t.Fatal("a session via an unknown listener")
+	}
+}

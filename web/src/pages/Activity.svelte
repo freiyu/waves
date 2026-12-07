@@ -40,7 +40,7 @@
     { key: 'at', label: 'Time', sort: (r) => r.at, text: (r) => clock(r.at) },
     { key: 'event', label: 'Event', text: (r) => r.event, mono: true },
     { key: 'actor', label: 'Actor', text: (r) => r.actor_scope },
-    { key: 'subject', label: 'Subject', text: (r) => r.subject },
+    { key: 'subject', label: 'Subject', text: (r) => visible(r.subject) },
     { key: 'detail', label: 'Detail', text: (r) => detailText(r.detail) },
   ];
   // Event families for the chips; anything else is reachable through All.

@@ -63,6 +63,8 @@ after setting `update_check`, delete that line from `config.json` first: 1.0.0 r
 - The checksum catches a damaged download, not a compromised release: both files come from the same place.
 - To install by hand instead: `install.sh` again (or copy the file), `waves stop`, `waves start`.
 
+**From any earlier release to 1.3.0 the database is migrated** (migration 0006, new columns for sign-in records), after a backup named `waves.db.pre-v6-<time>.bak`. An older binary refuses to open a migrated database, so `waves update --force` back fails: it stops the service, tries the old binary, puts 1.3.0 back and starts it again (this interrupts running work, so use it only when nothing runs). To go back for real: `waves stop`, `waves restore` with that backup (it does not hold what you did under 1.3.0; the 1.3.0 database is kept next to it as `waves.db.replaced-<time>`), install the older release, `waves start`.
+
 **From 1.0.1 to 1.2.0 there is no database migration.** `waves update` replaces the binary and restarts the service; projects that
 are already connected keep working and need no `waves agent connect` again, and a result that was waiting for your approval in 1.0.1 can still be decided. The 1.0.1
 binary opens the same database again, so going back is `waves update --version 1.0.1 --force`; what finished under 1.2.0 stays as it is.

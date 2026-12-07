@@ -75,11 +75,11 @@ func TestUpgradeFrom100(t *testing.T) {
 	if err := os.Rename(old+".new", old); err != nil {
 		t.Fatal(err)
 	}
-	i.start() // the new binary on the old database
-	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 5 {
-		t.Fatalf("after the upgrade the schema version is %d, want 5", v)
+	i.start()                                                               // the new binary on the old database
+	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 6 { // 0005 (1.0.1) and 0006 (1.3)
+		t.Fatalf("after the upgrade the schema version is %d, want 6", v)
 	}
-	if m, _ := filepath.Glob(i.dbPath() + ".pre-v5-*.bak"); len(m) != 1 {
+	if m, _ := filepath.Glob(i.dbPath() + ".pre-v5-*.bak"); len(m) != 1 { // named after the first migration that was pending: 0005
 		t.Fatalf("backups before the migration: %v", m)
 	}
 	// Nothing was lost, and the interrupted work is handled the way it always was: blocked for the human, never rerun.
@@ -137,6 +137,9 @@ func TestUpgradeFrom101AndBack(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// "1.2" here is the real 1.2.1 release built from its tag: the current source has a later migration (1.3), so it cannot
+	// stand in for a release that has none. What 1.3 does to a 1.0.1 database is tested in TestUpgradeFrom121AndBackIsABackup.
+	release12 := buildRelease(t, "v1.2.1-stage-6-approved")
 	i := newInst(t) // set up and started by the 1.0.1 binary
 	i.setLimit(3)
 	rp, ra := i.planned("review")
@@ -153,7 +156,7 @@ func TestUpgradeFrom101AndBack(t *testing.T) {
 	ra.kill()
 	i.kill9()
 
-	nb, err := os.ReadFile(current)
+	nb, err := os.ReadFile(release12)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,4 +253,98 @@ func replaceWorkflow(t *testing.T, i *inst, p *project, a *agent) {
 	p.dash.must("GET", "/projects/"+p.id, nil, &d)
 	p.dash.must("POST", "/workflow-versions/"+d.Planning.LatestProposal.WorkflowVersionID+"/submit", nil, nil)
 	p.dash.mustDecide(p.pending("workflow"), "approve", nil)
+}
+
+// A database written by the 1.2.1 binary opens with the 1.3 binary: it is backed up once and migrated (0006), a dashboard
+// session made under 1.2.1 still works and gets a public reference, and going back is not free: the 1.2.1 binary refuses the
+// migrated database and says why, and the backup made before the migration opens under 1.2.1 with everything it held.
+func TestUpgradeFrom121AndBackIsABackup(t *testing.T) {
+	old := buildRelease(t, "v1.2.1-stage-6-approved")
+	current := bin
+	bin = old
+	defer func() { bin = current }()
+
+	oldBytes := mustRead(t, old)
+	i := newInst(t) // set up and started by the 1.2.1 binary
+	dash := i.dashboard()
+	p, a := i.planned("carried")
+	task, _ := a.claim()
+	a.kill()
+	i.kill9()
+	before := i.count(`SELECT max(version) FROM schema_migrations`)
+	if before != 5 {
+		t.Fatalf("the 1.2.1 schema version is %d, want 5", before)
+	}
+	nb, err := os.ReadFile(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old+".new", nb, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(old+".new", old); err != nil {
+		t.Fatal(err)
+	}
+	i.start() // 1.3 on the 1.2.1 database
+	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 6 {
+		t.Fatalf("schema version %d after the upgrade, want 6", v)
+	}
+	backups, _ := filepath.Glob(i.dbPath() + ".pre-v6-*.bak")
+	if len(backups) != 1 {
+		t.Fatalf("backups before the migration: %v", backups)
+	}
+	if got := i.taskState(task); got != "Blocked" {
+		t.Fatalf("the task that was being worked on is %s, want Blocked", got)
+	}
+	var list contract.SessionList
+	dash.must("GET", "/auth/sessions", nil, &list)
+	cur, refs := 0, map[string]bool{}
+	for _, e := range list.Items {
+		if e.Current {
+			cur++
+		}
+		if e.Ref == "" || e.Via != "loopback" || refs[e.Ref] {
+			t.Fatalf("a 1.2.1 session after the migration: %+v", e)
+		}
+		refs[e.Ref] = true
+	}
+	if cur != 1 || len(list.Items) < 2 {
+		t.Fatalf("the sessions made under 1.2.1 after the migration: %+v", list.Items)
+	}
+	_ = p
+
+	// Back: the old binary refuses a newer database, and says so.
+	i.kill9()
+	if err := os.WriteFile(old+".new", oldBytes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(old+".new", old); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(old, "serve")
+	cmd.Env = i.env
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "newer") {
+		t.Fatalf("1.2.1 on a 1.3 database: %v\n%s", err, out)
+	}
+	// The backup is the way back: copy it over the database and 1.2.1 opens it.
+	if err := os.WriteFile(i.dbPath(), mustRead(t, backups[0]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(i.dbPath() + "-wal")
+	os.Remove(i.dbPath() + "-shm")
+	bin = old
+	i.start()
+	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 5 {
+		t.Fatalf("schema version %d under 1.2.1 after restoring the backup", v)
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

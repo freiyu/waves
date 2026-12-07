@@ -39,3 +39,13 @@ test('a backup is written from Settings', async ({ page }) => {
   await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(page.getByText(/^Last backup /)).toBeVisible({ timeout: 15_000 });
 });
+
+test('Settings shows this browser as signed in, LAN access off, and no Pair phone button', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/#/settings');
+  await expect(page.getByTestId('lan-state')).toHaveText('Off');
+  await expect(page.getByRole('button', { name: 'Pair phone' })).toHaveCount(0);
+  const list = page.getByRole('table', { name: 'Signed-in browsers' });
+  await expect(list.getByText('(this one)')).toBeVisible();
+  await expect(list.getByText('On this computer').first()).toBeVisible();
+});

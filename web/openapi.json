@@ -338,6 +338,52 @@
         }
       }
     },
+    "/auth/pairing": {
+      "post": {
+        "summary": "One-time sign-in link and QR code for a phone on the local network (needs a passphrase step-up)",
+        "description": "Scope: human",
+        "parameters": [
+          {
+            "name": "X-Waves-Elevation",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractPairingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractPairingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/session": {
       "get": {
         "summary": "Scope, CSRF token, elevation state, expiry",
@@ -352,6 +398,65 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/sessions": {
+      "get": {
+        "summary": "Signed-in browsers: device, last use, which listener",
+        "description": "Scope: op",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractSessionList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/sessions/{ref}": {
+      "delete": {
+        "summary": "Sign one browser out",
+        "description": "Scope: op",
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -3556,6 +3661,41 @@
         ],
         "type": "object"
       },
+      "ContractPairingRequest": {
+        "properties": {
+          "device": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ContractPairingResponse": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "qr": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at",
+          "fingerprint",
+          "qr"
+        ],
+        "type": "object"
+      },
       "ContractPatchProjectSettingsRequest": {
         "properties": {
           "guard_policy": {
@@ -3588,6 +3728,18 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "lan_access": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "lan_host": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "log_retention_days": {
@@ -4331,6 +4483,64 @@
         ],
         "type": "object"
       },
+      "ContractSessionEntry": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "device": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ref": {
+            "type": "string"
+          },
+          "via": {
+            "enum": [
+              "loopback",
+              "lan"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "device",
+          "via",
+          "created_at",
+          "expires_at",
+          "current"
+        ],
+        "type": "object"
+      },
+      "ContractSessionList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContractSessionEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "ContractSetProjectForkRequest": {
         "properties": {
           "fork_of": {
@@ -4353,7 +4563,19 @@
           "heartbeat_interval_s": {
             "type": "integer"
           },
+          "lan_active": {
+            "type": "boolean"
+          },
           "lan_enabled": {
+            "type": "boolean"
+          },
+          "lan_host": {
+            "type": "string"
+          },
+          "lan_listen": {
+            "type": "string"
+          },
+          "lan_restart_required": {
             "type": "boolean"
           },
           "last_backup_at": {
@@ -4393,6 +4615,9 @@
           "elevation_window_min",
           "listen",
           "lan_enabled",
+          "lan_host",
+          "lan_active",
+          "lan_restart_required",
           "max_concurrent",
           "hard_cap",
           "heartbeat_interval_s",

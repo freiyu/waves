@@ -410,6 +410,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/pairing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One-time sign-in link and QR code for a phone on the local network (needs a passphrase step-up)
+         * @description Scope: human
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "X-Waves-Elevation"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ContractPairingRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContractPairingResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContractErrorBody"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/session": {
         parameters: {
             query?: never;
@@ -453,6 +507,102 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Signed-in browsers: device, last use, which listener
+         * @description Scope: op
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContractSessionList"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContractErrorBody"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sessions/{ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Sign one browser out
+         * @description Scope: op
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    ref: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContractErrorBody"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -2830,6 +2980,16 @@ export interface components {
             command: string;
             count: number;
         };
+        ContractPairingRequest: {
+            device?: string;
+        };
+        ContractPairingResponse: {
+            /** Format: date-time */
+            expires_at: string;
+            fingerprint: string;
+            qr: string[];
+            url: string;
+        };
         ContractPatchProjectSettingsRequest: {
             /** @enum {string} */
             guard_policy?: "off" | "audit" | "enforce";
@@ -2839,6 +2999,8 @@ export interface components {
         ContractPatchSettingsRequest: {
             elevation_window_min?: null | number;
             heartbeat_interval_s?: null | number;
+            lan_access?: null | boolean;
+            lan_host?: null | string;
             log_retention_days?: null | number;
             max_concurrent?: null | number;
             waiting_max_h?: null | number;
@@ -3023,6 +3185,22 @@ export interface components {
             /** @enum {string} */
             scope: "operator" | "human";
         };
+        ContractSessionEntry: {
+            /** Format: date-time */
+            created_at: string;
+            current: boolean;
+            device: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            last_seen_at?: null | string;
+            ref: string;
+            /** @enum {string} */
+            via: "loopback" | "lan";
+        };
+        ContractSessionList: {
+            items: components["schemas"]["ContractSessionEntry"][];
+        };
         ContractSetProjectForkRequest: {
             fork_of: string;
         };
@@ -3030,7 +3208,11 @@ export interface components {
             elevation_window_min: number;
             hard_cap: number;
             heartbeat_interval_s: number;
+            lan_active: boolean;
             lan_enabled: boolean;
+            lan_host: string;
+            lan_listen?: string;
+            lan_restart_required: boolean;
             /** Format: date-time */
             last_backup_at?: null | string;
             last_backup_bytes?: number;

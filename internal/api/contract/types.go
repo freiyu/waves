@@ -693,6 +693,10 @@ type Settings struct {
 	ElevationWindowMin int        `json:"elevation_window_min" required:"true"`
 	Listen             string     `json:"listen" required:"true"`
 	LANEnabled         bool       `json:"lan_enabled" required:"true"`
+	LANHost            string     `json:"lan_host" required:"true"`
+	LANActive          bool       `json:"lan_active" required:"true"`           // this running service listens on the LAN address
+	LANRestartRequired bool       `json:"lan_restart_required" required:"true"` // the setting and the running service differ
+	LANListen          string     `json:"lan_listen,omitempty"`
 	MaxConcurrent      int        `json:"max_concurrent" required:"true"`
 	HardCap            int        `json:"hard_cap" required:"true"`
 	HeartbeatS         int        `json:"heartbeat_interval_s" required:"true"`
@@ -711,6 +715,42 @@ type PatchSettingsRequest struct {
 	HeartbeatS         *int   `json:"heartbeat_interval_s,omitempty"`
 	LogRetentionDays   *int   `json:"log_retention_days,omitempty"`
 	WaitingMaxH        *int   `json:"waiting_max_h,omitempty"`
+	// LAN access changes alone in one request: they need a human elevation and a restart.
+	LANAccess *bool   `json:"lan_access,omitempty"`
+	LANHost   *string `json:"lan_host,omitempty"`
+}
+
+// SessionEntry is one signed-in browser: this one, or a phone or another computer.
+type SessionEntry struct {
+	Ref        string     `json:"ref" required:"true"`
+	Device     string     `json:"device" required:"true"`
+	Via        string     `json:"via" required:"true" enum:"loopback,lan"`
+	CreatedAt  time.Time  `json:"created_at" required:"true"`
+	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
+	ExpiresAt  time.Time  `json:"expires_at" required:"true"`
+	Current    bool       `json:"current" required:"true"`
+}
+
+type SessionList struct {
+	Items []SessionEntry `json:"items" required:"true"`
+}
+
+type SessionRefPath struct {
+	Ref string `path:"ref" required:"true"`
+}
+
+// PairingRequest asks for a one-time sign-in link for a phone. Device is an optional name for the list in Settings.
+type PairingRequest struct {
+	Elevation string `header:"X-Waves-Elevation"`
+	Device    string `json:"device,omitempty"`
+}
+
+// PairingResponse carries the link and the same link as a QR code: one string per row, '1' dark and '0' light.
+type PairingResponse struct {
+	URL         string    `json:"url" required:"true"`
+	ExpiresAt   time.Time `json:"expires_at" required:"true"`
+	Fingerprint string    `json:"fingerprint" required:"true"` // SHA-256 of the certificate, to compare with what the phone shows
+	QR          []string  `json:"qr" required:"true"`
 }
 
 type BackupResult struct {

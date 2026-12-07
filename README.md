@@ -2,7 +2,7 @@
 
 Waves is a local orchestrator for coding agents. Claude Code plans and does the work; Waves keeps the plan,
 hands out one task at a time, and **nothing moves to the next phase until you approve it with your passphrase**.
-Everything runs on your machine: one binary, one SQLite database, a dashboard on `127.0.0.1`.
+Everything runs on your machine: one binary, one SQLite database, a dashboard on `127.0.0.1` (and, only if you turn it on, over HTTPS on your local network for a phone).
 
 ## Requirements
 
@@ -22,7 +22,7 @@ waves version
 
 The script picks the binary for your CPU, checks it against `SHA256SUMS` from the same release and installs it to
 `~/.local/bin/waves`. That catches a damaged download, not a compromised release. It uses no sudo and changes nothing else. If you would rather read it first, download `install.sh`, read it, then
-run `sh install.sh`. Options: `--version 1.2.0`, `--dir <folder>`, `--from <folder with the downloaded files>`.
+run `sh install.sh`. Options: `--version 1.3.0`, `--dir <folder>`, `--from <folder with the downloaded files>`.
 
 To update later, run `waves update`. It downloads the newest release, checks it against `SHA256SUMS`, keeps the old
 binary as `waves.previous` and restarts a running service. `waves start` can tell you when a newer release exists: it is off until you put `"update_check": true` in `config.json` (one request to GitHub, no background checks). See [backup, restore and upgrade](manual/backup-restore.md).

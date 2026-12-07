@@ -15,20 +15,23 @@ import (
 // contract; the server-only routes (not called by the web UI) are listed here.
 func (s *Server) routes() []route {
 	h := map[string]handler{
-		"GET /health":              s.health,
-		"GET /status":              s.status,
-		"GET /auth/link/{code}":    s.linkStatus,
-		"POST /auth/consume":       s.consume,
-		"GET /auth/session":        s.session,
-		"POST /auth/logout":        s.logout,
-		"POST /auth/stepup":        s.stepUp,
-		"POST /auth/stepup/revoke": s.revoke,
-		"GET /audit":               s.auditList,
-		"POST /audit/acknowledge":  s.auditAck,
-		"POST /backup":             s.backup,
-		"GET /settings":            s.settings,
-		"PATCH /settings":          s.patchSettings,
-		"GET /events":              s.events,
+		"GET /health":                 s.health,
+		"GET /status":                 s.status,
+		"GET /auth/link/{code}":       s.linkStatus,
+		"POST /auth/consume":          s.consume,
+		"GET /auth/session":           s.session,
+		"POST /auth/logout":           s.logout,
+		"GET /auth/sessions":          s.sessions,
+		"DELETE /auth/sessions/{ref}": s.revokeSession,
+		"POST /auth/pairing":          s.pairing,
+		"POST /auth/stepup":           s.stepUp,
+		"POST /auth/stepup/revoke":    s.revoke,
+		"GET /audit":                  s.auditList,
+		"POST /audit/acknowledge":     s.auditAck,
+		"POST /backup":                s.backup,
+		"GET /settings":               s.settings,
+		"PATCH /settings":             s.patchSettings,
+		"GET /events":                 s.events,
 	}
 	for _, m := range []map[string]handler{s.domainHandlers(), s.agentHandlers()} {
 		for k, v := range m {
@@ -166,7 +169,7 @@ func (s *Server) consume(w http.ResponseWriter, r *http.Request, _ core.Principa
 	if err := decode(r, &req); err != nil {
 		return err
 	}
-	secret, err := s.core.ConsumeLink(r.Context(), req.Code, r.RemoteAddr)
+	secret, err := s.core.ConsumeLinkFrom(r.Context(), req.Code, r.RemoteAddr, core.ConsumeOpts{LAN: r.TLS != nil, UserAgent: r.UserAgent()})
 	if err != nil {
 		return err
 	}
@@ -175,8 +178,8 @@ func (s *Server) consume(w http.ResponseWriter, r *http.Request, _ core.Principa
 	if err != nil {
 		return err
 	}
-	// No __Host- prefix: it needs Secure, which plain loopback HTTP cannot offer.
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: secret, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: info.ExpiresAt})
+	// No __Host- prefix: it needs Secure, which plain loopback HTTP cannot offer. Over TLS (the LAN listener) the cookie is Secure.
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: secret, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, Expires: info.ExpiresAt})
 	return writeJSON(w, 200, sessionView(info))
 }
 
@@ -201,9 +204,46 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, p core.Principal
 	if err := s.core.Logout(r.Context(), p); err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+func (s *Server) sessions(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	items, err := s.core.ListSessions(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, contract.SessionList{Items: items})
+}
+
+func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	if err := s.core.RevokeSession(r.Context(), p, r.PathValue("ref")); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// pairing makes the one-time link and QR code for a phone. It exists only while the LAN listener runs.
+func (s *Server) pairing(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	var req contract.PairingRequest
+	if err := decode(r, &req); err != nil {
+		return err
+	}
+	if !s.lanCurrent(r.Context()) {
+		return &core.Error{Status: http.StatusConflict, Code: "invalid_state", Message: "LAN access is not running.", NextStep: "Turn it on in Settings (needs your passphrase), then run: waves restart"}
+	}
+	code, exp, err := s.core.CreatePairing(r.Context(), p, r.Header.Get(headerElev), req.Device)
+	if err != nil {
+		return err
+	}
+	url := "https://" + s.lanAddr() + "/#/signin/" + code
+	rows, err := qrRows(url)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 201, contract.PairingResponse{URL: url, ExpiresAt: exp, Fingerprint: s.lan.fingerprint, QR: rows})
 }
 
 func (s *Server) stepUp(w http.ResponseWriter, r *http.Request, p core.Principal) error {
@@ -309,6 +349,13 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request, _ core.Princip
 		MaxConcurrent: v["max_concurrent"], HardCap: v["hard_cap"], HeartbeatS: v["heartbeat_interval_s"], LogRetentionDays: v["log_retention_days"],
 		LogMaxMB: v["log_max_mb"], SessionTTLHours: v["session_ttl_h"], WaitingMaxH: v["waiting_max_h"], LastBackupBytes: size,
 	}
+	on, host := s.core.LANSetting(r.Context())
+	out.LANEnabled, out.LANHost, out.LANActive = on, host, s.lan != nil
+	if s.lan != nil {
+		out.LANListen = s.lanAddr()
+	}
+	// The running listener and the stored setting differ until the next start.
+	out.LANRestartRequired = on != out.LANActive || (on && host != s.lan.host)
 	if at != "" {
 		t := store.ParseTime(at)
 		out.LastBackupAt = &t
@@ -324,6 +371,18 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request, p core.Pr
 			e.NextStep = "Use the documented settings only."
 		}
 		return err
+	}
+	if req.LANAccess != nil || req.LANHost != nil {
+		if req.ElevationWindowMin != nil || req.MaxConcurrent != nil || req.HeartbeatS != nil || req.LogRetentionDays != nil || req.WaitingMaxH != nil {
+			return &core.Error{Status: http.StatusUnprocessableEntity, Code: "validation_failed", Message: "LAN access and the other settings cannot change in one request.", NextStep: "Send them as two requests."}
+		}
+		if r.Header.Get(headerElev) == "" { // the route is an operator route, so the human step-up is checked here, before anything is looked at
+			return &core.Error{Status: http.StatusForbidden, Code: "stepup_required", Message: "This action needs your approval passphrase.", NextStep: "Enter the approval passphrase and try again."}
+		}
+		if err := s.core.SetLAN(r.Context(), clientOf(r, p), r.Header.Get(headerElev), req.LANAccess, req.LANHost); err != nil {
+			return err
+		}
+		return s.settings(w, r, p)
 	}
 	ch := map[string]int{}
 	for k, v := range map[string]*int{"elevation_window_min": req.ElevationWindowMin, "max_concurrent": req.MaxConcurrent, "heartbeat_interval_s": req.HeartbeatS, "log_retention_days": req.LogRetentionDays, "waiting_max_h": req.WaitingMaxH} {

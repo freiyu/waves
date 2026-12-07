@@ -34,6 +34,7 @@ func (e *Env) commands() map[string]func(context.Context, []string) error {
 		"restart":      func(ctx context.Context, a []string) error { e.stop(ctx, nil); return e.start(ctx, a) },
 		"status":       e.status,
 		"open":         e.open,
+		"lan":          e.lan,
 		"doctor":       e.doctor,
 		"update":       e.update,
 		"project":      e.project,
@@ -190,10 +191,16 @@ func (e *Env) status(ctx context.Context, args []string) error {
 	return nil
 }
 
-func (e *Env) open(ctx context.Context, _ []string) error {
+func (e *Env) open(ctx context.Context, args []string) error {
 	c, err := e.client()
 	if err != nil {
 		return err
+	}
+	if len(args) == 1 && args[0] == "--lan" {
+		return e.pair(ctx, c)
+	}
+	if len(args) > 0 {
+		return errUsage
 	}
 	var r struct {
 		URL string `json:"url"`
@@ -213,6 +220,72 @@ func (e *Env) open(ctx context.Context, _ []string) error {
 		}
 	}
 	return nil
+}
+
+// lan shows or changes LAN access. Changing it needs the approval passphrase and a restart.
+func (e *Env) lan(ctx context.Context, args []string) error {
+	c, err := e.client()
+	if err != nil {
+		return err
+	}
+	var st contract.Settings
+	switch {
+	case len(args) == 0:
+		if err := c.get(ctx, "/settings", &st); err != nil {
+			return err
+		}
+	case len(args) == 2 && args[0] == "on", len(args) == 1 && args[0] == "off":
+		body := map[string]any{"lan_access": args[0] == "on"}
+		if args[0] == "on" {
+			body["lan_host"] = args[1]
+		}
+		hdr, err := e.elevate(ctx, c)
+		if err != nil {
+			return err
+		}
+		if err := c.do(ctx, "PATCH", "/settings", body, &st, hdr); err != nil {
+			return err
+		}
+	default:
+		return errUsage
+	}
+	state := "off"
+	if st.LANEnabled {
+		state = "on for " + st.LANHost
+	}
+	fmt.Fprintf(e.Out, "LAN access: %s (running now: %s)\n", state, yesNo(st.LANActive))
+	if st.LANActive {
+		fmt.Fprintf(e.Out, "Listening on https://%s\n", st.LANListen)
+	}
+	if st.LANRestartRequired {
+		fmt.Fprintln(e.Out, "Takes effect after: waves restart")
+	}
+	return nil
+}
+
+// pair prints a one-time sign-in link for a phone on the same network, with the certificate fingerprint and a QR code.
+// It needs the approval passphrase, like any human action.
+func (e *Env) pair(ctx context.Context, c *client) error {
+	hdr, err := e.elevate(ctx, c)
+	if err != nil {
+		return err
+	}
+	var r contract.PairingResponse
+	if err := c.do(ctx, "POST", "/auth/pairing", map[string]any{}, &r, hdr); err != nil {
+		return err
+	}
+	fmt.Fprintln(e.Out, "Scan this with the phone's camera (works once, valid 60 s):")
+	fmt.Fprint(e.Out, qrText(r.QR))
+	fmt.Fprintln(e.Out, r.URL)
+	fmt.Fprintln(e.Out, "The certificate is made by Waves, so the phone will warn about it. Continue only if the warning's SHA-256 matches:")
+	fmt.Fprintln(e.Out, r.Fingerprint)
+	return nil
+}
+
+// onWSL reports whether this Linux is running inside Windows Subsystem for Linux.
+func onWSL() bool {
+	b, err := os.ReadFile("/proc/sys/kernel/osrelease")
+	return err == nil && strings.Contains(strings.ToLower(string(b)), "microsoft")
 }
 
 func (e *Env) doctor(ctx context.Context, _ []string) error {
@@ -248,6 +321,20 @@ func (e *Env) doctor(ctx context.Context, _ []string) error {
 			var h contract.HarnessList
 			if c.get(ctx, "/harnesses", &h) == nil && len(h.Items) > 0 {
 				check("claude code", h.Items[0].Installed, h.Items[0].Version)
+			}
+			var st contract.Settings
+			if c.get(ctx, "/settings", &st) == nil && (st.LANEnabled || st.LANActive) {
+				switch {
+				case st.LANActive && !st.LANRestartRequired:
+					check("lan access", true, "https://"+st.LANListen+" certificate SHA-256 "+config.LANFingerprint(e.Dirs))
+				case st.LANEnabled && !st.LANActive:
+					check("lan access", false, "on for "+st.LANHost+" but not running: that address is not on this computer, or the service has not restarted (waves restart)")
+				default:
+					check("lan access", false, "the setting changed; run: waves restart")
+				}
+				if onWSL() {
+					fmt.Fprintf(e.Out, "note  %-22s inside WSL2 this address is usually not reachable from other devices; use mirrored networking or forward the port in Windows\n", "lan access")
+				}
 			}
 			// A recorded connection whose hook is gone or changed on disk means the guard is not active.
 			var pl contract.ProjectList

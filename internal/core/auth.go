@@ -42,6 +42,7 @@ type Principal struct {
 	CredID    string // credentials.id or leases.id
 	ProjectID string // mcp_project credentials and leases
 	Client    string // dashboard | cli
+	Via       string // dashboard sessions: the listener that made the session, loopback or lan
 	Source    string // remote address
 	TTY       bool   // the CLI reported an interactive terminal (a speed bump, not a barrier)
 }
@@ -170,6 +171,18 @@ type ElevationInfo struct {
 // ConsumeLink turns a valid login link into a dashboard session. It returns
 // the session secret (the cookie value).
 func (s *Service) ConsumeLink(ctx context.Context, code, source string) (string, error) {
+	return s.ConsumeLinkFrom(ctx, code, source, ConsumeOpts{})
+}
+
+// ConsumeOpts say where a sign-in came from: the listener (LAN or loopback) and the browser's User-Agent,
+// which only names the device in the sessions list when the pairing gave no name.
+type ConsumeOpts struct {
+	LAN       bool
+	UserAgent string
+}
+
+// ConsumeLinkFrom is ConsumeLink for a request whose origin is known.
+func (s *Service) ConsumeLinkFrom(ctx context.Context, code, source string, o ConsumeOpts) (string, error) {
 	h := HashSecret(code)
 	secret := NewSecret(PrefixSession)
 	ttl := time.Duration(s.settingInt(ctx, "session_ttl_h")) * time.Hour
@@ -177,10 +190,15 @@ func (s *Service) ConsumeLink(ctx context.Context, code, source string) (string,
 		ttl = defaultSessionTTL
 	}
 	var bad *Error
+	// An unknown code is turned away on the reader pool: this route needs no sign-in, so it must not queue for the one writer.
+	var known int
+	if s.db.R.QueryRowContext(ctx, `SELECT count(*) FROM login_links WHERE code_hash = ?`, h).Scan(&known); known == 0 {
+		return "", fail(http.StatusUnauthorized, "unauthenticated", "This link was already used or has expired.", "Create a new one: waves open.")
+	}
 	err := s.tx(ctx, func(t *Tx) error {
-		var exp string
+		var exp, device string
 		var consumed sql.NullString
-		err := t.QueryRowContext(ctx, `SELECT expires_at, consumed_at FROM login_links WHERE code_hash = ?`, h).Scan(&exp, &consumed)
+		err := t.QueryRowContext(ctx, `SELECT expires_at, consumed_at, device FROM login_links WHERE code_hash = ?`, h).Scan(&exp, &consumed, &device)
 		if errors.Is(err, sql.ErrNoRows) {
 			bad = fail(http.StatusUnauthorized, "unauthenticated", "This link was already used or has expired.", "Create a new one: waves open.")
 			return nil
@@ -194,20 +212,29 @@ func (s *Service) ConsumeLink(ctx context.Context, code, source string) (string,
 				ev = "login_link.replayed"
 			}
 			bad = fail(http.StatusUnauthorized, "unauthenticated", "This link was already used or has expired.", "Create a new one: waves open.")
+			if ok, _ := s.replays.take(s.now()); !ok {
+				return nil
+			}
 			return t.audit(ctx, store.AuditRecord{Event: ev, ActorScope: "operator", Detail: map[string]any{"source": source}})
 		}
 		if _, err := t.ExecContext(ctx, `UPDATE login_links SET consumed_at = ? WHERE code_hash = ?`, s.ts(), h); err != nil {
 			return wrap(err, "consume login link")
 		}
 		sid := HashSecret(secret)
-		if _, err := t.ExecContext(ctx, `INSERT INTO sessions(id_hash, csrf_hash, client, created_at, expires_at) VALUES (?,?,?,?,?)`,
-			sid, HashSecret(derive(secret, "csrf")), "dashboard", s.ts(), s.tsIn(ttl)); err != nil {
+		if device == "" {
+			if device = deviceFromUA(o.UserAgent); plainText("", device) != nil {
+				device = "Browser"
+			}
+		}
+		via := map[bool]string{true: "lan", false: "loopback"}[o.LAN]
+		if _, err := t.ExecContext(ctx, `INSERT INTO sessions(id_hash, csrf_hash, client, created_at, expires_at, ref, device, via) VALUES (?,?,?,?,?,?,?,?)`,
+			sid, HashSecret(derive(secret, "csrf")), "dashboard", s.ts(), s.tsIn(ttl), NewID("ses"), device, via); err != nil {
 			return wrap(err, "create session")
 		}
 		if err := t.audit(ctx, store.AuditRecord{Event: "login_link.consumed", ActorScope: "operator", Detail: map[string]any{"source": source}}); err != nil {
 			return err
 		}
-		return t.audit(ctx, store.AuditRecord{Event: "session.created", ActorScope: "operator", ActorRef: "session:" + sid[:8], Detail: map[string]any{"client": "dashboard", "source": source}})
+		return t.audit(ctx, store.AuditRecord{Event: "session.created", ActorScope: "operator", ActorRef: "session:" + sid[:8], Detail: map[string]any{"client": "dashboard", "source": source, "via": via, "device": device}})
 	})
 	if err != nil {
 		return "", err
@@ -222,12 +249,13 @@ func (s *Service) ConsumeLink(ctx context.Context, code, source string) (string,
 // CSRF token the request must carry on writes.
 func (s *Service) Session(ctx context.Context, secret, source string) (Principal, string, bool) {
 	sid := HashSecret(secret)
-	var exp string
-	err := s.db.R.QueryRowContext(ctx, `SELECT expires_at FROM sessions WHERE id_hash = ? AND revoked_at IS NULL`, sid).Scan(&exp)
+	var exp, via string
+	err := s.db.R.QueryRowContext(ctx, `SELECT expires_at, via FROM sessions WHERE id_hash = ? AND revoked_at IS NULL`, sid).Scan(&exp, &via)
 	if err != nil || store.ParseTime(exp).Before(s.now()) {
 		return Principal{Kind: KindNone, Source: source}, "", false
 	}
-	return Principal{Kind: KindSession, SessionID: sid, Client: "dashboard", Source: source}, derive(secret, "csrf"), true
+	s.touchSession(ctx, sid)
+	return Principal{Kind: KindSession, SessionID: sid, Client: "dashboard", Source: source, Via: via}, derive(secret, "csrf"), true
 }
 
 // SessionInfo returns the session view for p.
@@ -468,8 +496,9 @@ func (s *Service) StepUp(ctx context.Context, p Principal, pass, approvalID stri
 
 // checkPassphrase is the only place a passphrase is verified for an online
 // caller. One check runs at a time (it bounds argon2 memory and closes the
-// check-then-record race), and failures count globally: every caller is on
-// loopback, so neither a new connection nor a new session resets the limit.
+// check-then-record race), and failures count globally: neither a new connection,
+// a new session nor another device on the network resets the limit. (A stolen phone session can therefore use up the
+// attempts and make the human wait; it cannot get a passphrase check for free.)
 func (s *Service) checkPassphrase(ctx context.Context, p Principal, pass string) ([]byte, error) {
 	s.passMu.Lock()
 	defer s.passMu.Unlock()
@@ -649,13 +678,18 @@ type refusalLimit struct {
 
 const refusalsPerMinute = 60
 
-func (l *refusalLimit) take(now time.Time) (bool, int) {
+// lanRefusalsPerMinute is lower: what a stranger on the network sends is noise, never something to read one by one.
+const lanRefusalsPerMinute = 3
+
+func (l *refusalLimit) take(now time.Time) (bool, int) { return l.takeUpTo(now, refusalsPerMinute) }
+
+func (l *refusalLimit) takeUpTo(now time.Time, max int) (bool, int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if now.Sub(l.start) >= time.Minute {
 		l.start, l.n = now, 0
 	}
-	if l.n >= refusalsPerMinute {
+	if l.n >= max {
 		l.dropped++
 		return false, 0
 	}
@@ -685,6 +719,28 @@ func (s *Service) AuditStepUpRefused(ctx context.Context, p Principal, what, rea
 }
 
 // AuditRejected records a request refused for its scope.
+// AuditLANRefused records that the network listener turned away a token or an agent route. The record has a fixed
+// subject (nothing the other device sent is stored but its address), its own rate cap, and never grows the chain
+// faster than refusalsPerMinute records a minute.
+func (s *Service) AuditLANRefused(ctx context.Context, source string) {
+	ok, dropped := s.lanRefusals.takeUpTo(s.now(), lanRefusalsPerMinute)
+	if !ok {
+		return
+	}
+	if len(source) > 64 {
+		source = source[:64]
+	}
+	d := map[string]any{"source": Visible(source)}
+	if dropped > 0 {
+		d["refusals_not_recorded"] = dropped
+	}
+	if err := s.tx(ctx, func(t *Tx) error {
+		return t.audit(ctx, store.AuditRecord{Event: "auth.wrong_scope", ActorScope: "operator", Subject: "network listener: token or agent route refused", Detail: d})
+	}); err != nil {
+		s.log.Warn("record network refusal", "err", err)
+	}
+}
+
 func (s *Service) AuditRejected(ctx context.Context, p Principal, what string) {
 	s.auditBypass(ctx, p, what)
 }

@@ -13,9 +13,13 @@ import (
 	"io/fs"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"waves/internal/api/contract"
 	"waves/internal/core"
@@ -37,7 +41,30 @@ type Server struct {
 	ui   fs.FS
 	log  *slog.Logger
 	mux  *http.ServeMux
+	lan  *lanState   // set before serving when the LAN listener runs
+	lim  sourceLimit // sign-in attempts from one address
+	hlim sourceLimit // health checks from one address: its own budget, so they never use up the sign-in one
 }
+
+// lanState is what the server knows about the LAN listener this process runs.
+type lanState struct {
+	host, fingerprint string
+}
+
+// EnableLAN tells the server it serves the dashboard on host (with TLS) as well as on loopback. fingerprint is
+// the certificate's SHA-256, shown with pairing. Call it before Handler or LANHandler.
+func (s *Server) EnableLAN(host, fingerprint string) {
+	s.lan = &lanState{host: host, fingerprint: fingerprint}
+}
+
+// lanCurrent reports whether the LAN listener may answer now: the stored switch is on and still names the address this
+// process listens on. Turning LAN access off or moving it closes the listener at once, before the restart that removes it.
+func (s *Server) lanCurrent(ctx context.Context) bool {
+	on, host := s.core.LANSetting(ctx)
+	return s.lan != nil && on && host == s.lan.host
+}
+
+func (s *Server) lanAddr() string { return net.JoinHostPort(s.lan.host, strconv.Itoa(s.port)) }
 
 // handler is an API handler. It returns an error the server maps to the
 // contract error body.
@@ -69,14 +96,24 @@ func New(c *core.Service, port int, ui fs.FS, log *slog.Logger) *Server {
 // authentication; Host and Origin checks still apply.
 func (s *Server) Mount(pattern string, h http.Handler) { s.mux.Handle(pattern, h) }
 
-// Handler returns the root handler with the loopback checks in front.
-func (s *Server) Handler() http.Handler { return s.loopback(s.mux) }
-
-// loopback refuses requests for other hosts (DNS rebinding) and cross-origin
-// writes, and sets the security headers on every response.
-func (s *Server) loopback(next http.Handler) http.Handler {
+// Handler returns the root handler for the loopback listener, with the loopback checks in front.
+func (s *Server) Handler() http.Handler {
 	hosts := map[string]bool{"127.0.0.1:" + strconv.Itoa(s.port): true, "localhost:" + strconv.Itoa(s.port): true}
 	origins := map[string]bool{"http://127.0.0.1:" + strconv.Itoa(s.port): true, "http://localhost:" + strconv.Itoa(s.port): true}
+	return s.guard(s.mux, hosts, origins, false)
+}
+
+// LANHandler is the handler for the TLS listener on the LAN address. It answers only that address, takes only a
+// dashboard session (never a bearer token, so operator, guard, lease and MCP credentials do not work here), and
+// does not serve /mcp or the guard routes.
+func (s *Server) LANHandler() http.Handler {
+	a := s.lanAddr()
+	return s.guard(s.mux, map[string]bool{a: true}, map[string]bool{"https://" + a: true}, true)
+}
+
+// guard refuses requests for other hosts (DNS rebinding) and cross-origin
+// writes, and sets the security headers on every response.
+func (s *Server) guard(next http.Handler, hosts, origins map[string]bool, lan bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -85,9 +122,32 @@ func (s *Server) loopback(next http.Handler) http.Handler {
 		// Svelte components use style attributes, so inline styles are allowed; scripts are not.
 		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		if !hosts[r.Host] {
-			writeErr(w, &core.Error{Status: http.StatusMisdirectedRequest, Code: "wrong_host", Message: "This service answers only on its loopback address.", NextStep: "Open the address that waves open prints."})
+			writeErr(w, &core.Error{Status: http.StatusMisdirectedRequest, Code: "wrong_host", Message: "This service answers only on its own address.", NextStep: "Open the address that waves open prints."})
 			return
 		}
+		if lan && (r.Header.Get("Authorization") != "" || r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, apiPrefix+"/guard/")) {
+			// Only a dashboard session comes in over the network. This is a gate attempt, so it is recorded.
+			s.core.AuditLANRefused(r.Context(), r.RemoteAddr)
+			writeErr(w, &core.Error{Status: http.StatusForbidden, Code: "wrong_scope", Message: "Tokens and agent routes are not accepted on the network address.", NextStep: "Use the dashboard, or the CLI on the computer that runs Waves."})
+			return
+		}
+		if lan && !s.lanCurrent(r.Context()) {
+			writeErr(w, &core.Error{Status: http.StatusForbidden, Code: "lan_off", Message: "LAN access is turned off.", NextStep: "Turn it on again in Settings or with: waves lan on <address>, then: waves restart"})
+			return
+		}
+		// The routes that need no sign-in are limited per address: they are what a stranger on the network can reach.
+		if lan {
+			lim := &s.lim
+			if r.URL.Path == apiPrefix+"/health" {
+				lim = &s.hlim
+			}
+			if (lim == &s.hlim || r.URL.Path == apiPrefix+"/auth/consume" || strings.HasPrefix(r.URL.Path, apiPrefix+"/auth/link/")) && !lim.allow(r.RemoteAddr, time.Now()) {
+				w.Header().Set("Retry-After", "60")
+				writeErr(w, &core.Error{Status: http.StatusTooManyRequests, Code: "rate_limited", Message: "Too many requests from this address.", NextStep: "Wait a minute and try again."})
+				return
+			}
+		}
+
 		if o := r.Header.Get("Origin"); o != "" && r.Method != http.MethodGet && r.Method != http.MethodHead && !origins[o] {
 			writeErr(w, &core.Error{Status: http.StatusForbidden, Code: "bad_origin", Message: "Requests from other sites are refused.", NextStep: "Use the Waves dashboard."})
 			return
@@ -117,7 +177,8 @@ func (s *Server) Authenticate(r *http.Request) (core.Principal, string) {
 	}
 	if c, err := r.Cookie(cookieName); err == nil && c.Value != "" {
 		p, csrf, ok := s.core.Session(r.Context(), c.Value, src)
-		if ok {
+		// A session works only on the listener that made it: over TLS (the network address) it must be a LAN session.
+		if ok && (r.TLS != nil) == (p.Via == "lan") {
 			return p, csrf
 		}
 	}
@@ -313,4 +374,50 @@ func (g *gzipWriter) close() {
 	if g.zw != nil {
 		g.zw.Close()
 	}
+}
+
+// sourceLimit allows a small number of requests a minute from one address (the part of RemoteAddr before the port).
+type sourceLimit struct {
+	mu sync.Mutex
+	m  map[string]*srcWindow
+}
+
+type srcWindow struct {
+	start time.Time
+	n     int
+}
+
+const perSourcePerMinute = 30
+
+func (l *sourceLimit) allow(remote string, now time.Time) bool {
+	host, _, err := net.SplitHostPort(remote)
+	if err != nil {
+		host = remote
+	}
+	// One IPv6 network (/64) is one source: a device has many addresses in it, and privacy addresses change at will.
+	if a, err := netip.ParseAddr(host); err == nil && a.Is6() && !a.Is4In6() {
+		host = netip.PrefixFrom(a, 64).Masked().String()
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.m == nil {
+		l.m = map[string]*srcWindow{}
+	}
+	if len(l.m) > 4096 { // a flood of addresses cannot grow this without bound: drop what has already ended
+		for k, w := range l.m {
+			if now.Sub(w.start) >= time.Minute {
+				delete(l.m, k)
+			}
+		}
+	}
+	w := l.m[host]
+	if w == nil || now.Sub(w.start) >= time.Minute {
+		if w == nil && len(l.m) > 8192 {
+			return false // still full of live windows: refuse new sources rather than forget the old ones
+		}
+		w = &srcWindow{start: now}
+		l.m[host] = w
+	}
+	w.n++
+	return w.n <= perSourcePerMinute
 }

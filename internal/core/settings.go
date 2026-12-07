@@ -25,6 +25,7 @@ var settingDefaults = map[string]int{
 	"log_max_mb":           50,
 	"session_ttl_h":        12,
 	"waiting_max_h":        8,
+	"lan_access":           0, // 0 or 1; changed only by SetLAN, never through PatchSettings
 }
 
 var settingRange = map[string][2]int{

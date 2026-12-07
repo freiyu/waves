@@ -26,6 +26,27 @@ or `FAIL` with the path or version it looked at; a stopped service also tells yo
 | Logs take too much space | `waves gc` applies the retention setting. Lower it in Settings. |
 | `restore` or `auth passphrase --reset` says to stop the service | Run `waves stop` first. These work only offline. |
 
+## The phone cannot open the dashboard
+
+- Settings shows **On, not running**: the setting is saved but Waves has not restarted, or this computer no longer has that
+  address. Run `waves restart` (when nothing is running: it interrupts running work), or `waves lan on <address>` with the address from `ip -4 addr`. `waves doctor` says which.
+- The browser warns about the certificate: expected, Waves made it. Compare the fingerprint with `waves doctor` or the pairing
+  window before you continue. If it differs, stop.
+- Inside WSL2 the address is usually not reachable from the phone. Use Windows mirrored networking or forward the port, then try again.
+- The link ended: it works once for 60 seconds. Pair again.
+- The warning came back and the fingerprint is new: the certificate is made again at the next start when the address changed or fewer than
+  30 days of its 365 remain. Compare the new fingerprint with `waves doctor`. Phones stay signed in unless the address changed.
+- Sign-in says too many requests: wait a minute. The limit is 30 a minute for each address.
+- The address to open is `https://<the address you set>:<the dashboard port>` (7317 unless you changed it), the same port as on this computer.
+
+## Waves does not start after LAN access was turned on
+
+With LAN access on, Waves does not start if its certificate cannot be written (the config folder is not writable) or if the address and port
+cannot be opened (another program holds the port, or the address is not usable yet). It says which in `~/.local/state/waves/service.log` and
+in the output of `waves start`. Fix that cause (free the port, fix the folder, wait until the network is up) and start again. If this
+computer no longer has the address at all, Waves starts with LAN access off instead. There is no switch to turn LAN access off without a
+running service.
+
 ## Still stuck
 
 Collect `waves version`, the output of `waves doctor`, and the last lines of `~/.local/state/waves/service.log`,

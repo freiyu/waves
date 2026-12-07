@@ -38,6 +38,8 @@ export type GuardInfo = S['ContractGuardInfo'];
 export type GuardDecision = S['ContractGuardDecision'];
 export type ConnectPlan = S['ContractConnectPlan'];
 export type Settings = S['ContractSettings'];
+export type SessionEntry = S['ContractSessionEntry'];
+export type Pairing = S['ContractPairingResponse'];
 export type EventPayloads = S['ContractEventPayloads'];
 
 export type ExecutionState = ExecutionSummary['state'];

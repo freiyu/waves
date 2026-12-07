@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.3.0
+
+**Use the dashboard from a phone on the same network**
+- **Off by default.** Without it Waves listens on `127.0.0.1` only, exactly as before.
+- `waves lan on <private address>` (asks for your passphrase) and `waves restart` (when nothing is running) add an HTTPS listener on that address with a self-made certificate. If
+  the certificate cannot be made, Waves does not start; it never serves the network over plain HTTP. `waves doctor` shows
+  the certificate fingerprint and warns inside WSL2, where the address is usually not reachable from other devices.
+- That listener takes only a dashboard session: tokens, `/mcp` and the guard routes are refused and recorded, and only its own
+  address is accepted as the Host.
+- `waves open --lan`, or **Pair phone** in Settings, asks for your passphrase and gives a link (once, 60 seconds), its certificate
+  fingerprint and a QR code (the command always asks for the passphrase; Settings also accepts an unlocked window). A phone session is an ordinary dashboard session, valid 12 hours, and **Sign out** in Settings ends it at once: phase approvals ask for the passphrase typed
+  on that phone, and other actions follow the same rule as in any browser (an unlocked window covers them while it lasts).
+- **Settings** has a LAN access switch and address (each needs your passphrase; turning it off acts at once, turning it on or
+  moving it applies after `waves restart`) and a **Signed-in browsers** list with last use and **Sign out**. Turning LAN access
+  off, or changing the address, signs out every browser that came in over the network.
+- The listener speaks TLS 1.3 only. The certificate lasts 365 days and is made again at the next start when the address changed or
+  fewer than 30 days remain, so its fingerprint then changes and a phone warns again.
+- The network listener limits sign-in attempts per address and records refused tokens rarely, so a device on your network cannot
+  fill the audit log.
+- New dependency: `rsc.io/qr` (BSD, pure Go) draws the QR code.
+- A database written by an older release gets migration 0006 (new columns on the sign-in records, no other change).
+
+**Upgrading, and going back.** `waves update` into 1.3.0 migrates the database when the service restarts, after writing
+`waves.db.pre-v6-<time>.bak` next to it. Waiting approvals, signed-in dashboards and installed hooks keep working, and LAN access
+is off. An older binary cannot open a migrated database: `waves update --force` back to it fails, puts 1.3.0 back, restarts it and names the
+recovery. To really go back: `waves stop`, `waves restore` with that backup (work done under 1.3.0 is not in it), then install
+the older release and `waves start`. The 1.3.0 database stays next to it as `waves.db.replaced-<time>`.
+
 ## 1.2.1
 
 A new look for the dashboard, and fixes for problems found in 1.2.0.

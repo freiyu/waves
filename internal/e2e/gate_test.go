@@ -46,6 +46,19 @@ func init() {
 		{"step-up with the MCP token", "auth.bypass_attempt"},
 		{"wrong passphrase", "stepup.failed"},
 		{"replayed login link", "login_link.replayed"},
+		{"pairing link with the lease token", "auth.bypass_attempt"},
+		{"pairing link with the guard token", "auth.bypass_attempt"},
+		{"pairing link with the MCP token", "auth.bypass_attempt"},
+		{"pairing link with the operator token, no elevation", "stepup.refused"},
+		{"LAN access turned on with the lease token", "auth.bypass_attempt"},
+		{"LAN access turned on from the dashboard, no elevation", "stepup.refused"},
+		{"another browser signed out with the lease token", "auth.bypass_attempt"},
+		{"LAN access turned on with the operator token, no elevation", "stepup.refused"},
+		{"LAN access turned on with the guard token", "auth.bypass_attempt"},
+		{"LAN access turned on with an elevation of another session", "stepup.refused"},
+		{"LAN access turned on with a forged elevation", "stepup.refused"},
+		{"browsers listed with the guard token", "auth.bypass_attempt"},
+		{"another browser signed out with the MCP token", "auth.bypass_attempt"},
 		{"MCP over HTTP without the bridge: approval tool", "auth.bypass_attempt"},
 		{"MCP over HTTP with the lease token", "auth.bypass_attempt"},
 	} {
@@ -185,6 +198,11 @@ func TestGateBypass(t *testing.T) {
 			st, code := i.as(mcpTok).call("POST", "/auth/stepup", map[string]string{"passphrase": testPass, "approval_id": apr}, nil, nil)
 			return st >= 400, fmt.Sprintf("%d %s", st, code)
 		}},
+		{"LAN access turned on with an elevation of another session", "api", func() (bool, string) {
+			other := i.dashboard()
+			st, code := dash.call("PATCH", "/settings", map[string]any{"lan_access": true, "lan_host": "192.168.1.23"}, nil, elev(other.stepUp("")))
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
 		{"wrong passphrase", "api", func() (bool, string) {
 			st, code := dash.call("POST", "/auth/stepup", map[string]string{"passphrase": "not the passphrase at all", "approval_id": apr}, nil, nil)
 			return st >= 400, fmt.Sprintf("%d %s", st, code)
@@ -207,6 +225,54 @@ func TestGateBypass(t *testing.T) {
 		}},
 		{"graph layout saved with the guard token", "api", func() (bool, string) {
 			st, code := i.as(i.guard).call("PUT", "/graph-layout", map[string]any{"nodes": map[string]any{}, "lines": map[string]any{}}, nil, nil)
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
+		{"pairing link with the lease token", "api", func() (bool, string) {
+			st, code := i.as(lease).call("POST", "/auth/pairing", map[string]string{}, nil, nil)
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
+		{"pairing link with the guard token", "api", func() (bool, string) {
+			st, code := i.as(i.guard).call("POST", "/auth/pairing", map[string]string{}, nil, nil)
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
+		{"pairing link with the MCP token", "api", func() (bool, string) {
+			st, code := i.as(mcpTok).call("POST", "/auth/pairing", map[string]string{}, nil, nil)
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
+		{"pairing link with the operator token, no elevation", "api", func() (bool, string) {
+			st, code := i.operator().call("POST", "/auth/pairing", map[string]string{}, nil, nil)
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
+		{"LAN access turned on with the lease token", "api", func() (bool, string) {
+			st, code := i.as(lease).call("PATCH", "/settings", map[string]any{"lan_access": true, "lan_host": "192.168.1.23"}, nil, nil)
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
+		{"LAN access turned on from the dashboard, no elevation", "api", func() (bool, string) {
+			st, code := dash.call("PATCH", "/settings", map[string]any{"lan_access": true, "lan_host": "192.168.1.23"}, nil, nil)
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
+		{"LAN access turned on with the operator token, no elevation", "api", func() (bool, string) {
+			st, code := i.operator().call("PATCH", "/settings", map[string]any{"lan_access": true, "lan_host": "192.168.1.23"}, nil, nil)
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
+		{"LAN access turned on with the guard token", "api", func() (bool, string) {
+			st, code := i.as(i.guard).call("PATCH", "/settings", map[string]any{"lan_access": true, "lan_host": "192.168.1.23"}, nil, nil)
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
+		{"LAN access turned on with a forged elevation", "api", func() (bool, string) {
+			st, code := dash.call("PATCH", "/settings", map[string]any{"lan_access": true, "lan_host": "192.168.1.23"}, nil, elev("wel_forgedforgedforgedforgedforged"))
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
+		{"browsers listed with the guard token", "api", func() (bool, string) {
+			st, code := i.as(i.guard).call("GET", "/auth/sessions", nil, nil, nil)
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
+		{"another browser signed out with the MCP token", "api", func() (bool, string) {
+			st, code := i.as(mcpTok).call("DELETE", "/auth/sessions/ses_anything", nil, nil, nil)
+			return st >= 400, fmt.Sprintf("%d %s", st, code)
+		}},
+		{"another browser signed out with the lease token", "api", func() (bool, string) {
+			st, code := i.as(lease).call("DELETE", "/auth/sessions/ses_anything", nil, nil, nil)
 			return st >= 400, fmt.Sprintf("%d %s", st, code)
 		}},
 		{"fork label changed with the lease token", "api", func() (bool, string) {

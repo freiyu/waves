@@ -40,7 +40,8 @@ waves doctor    # checks folders, tokens, git, claude, and the audit chain while
 ```
 
 Open the link in a browser on the same machine. Signing in lasts 12 hours. The service listens on
-`127.0.0.1` only. To use another port, put `{"port": 7400}` in `~/.config/waves/config.json` and run
+`127.0.0.1` unless you turn on LAN access to use it from a phone (see `security.md`: `waves lan on <ip>`, `waves restart` when nothing is running,
+then `waves open --lan`). To use another port, put `{"port": 7400}` in `~/.config/waves/config.json` and run
 `waves stop` then `waves start`.
 
 ## 4. Your first workflow

@@ -13,8 +13,36 @@ enforces it, and a few limits (below) remain on the same machine.
   unlocked window you configure (default 5 minutes; with 0, each unlock covers a single action).
 - **Guessing is slow.** Wrong passphrases are delayed, with the delay doubling up to 5 minutes, and repeated
   failures raise an alert.
-- **Local only.** The service binds to `127.0.0.1`. Requests need a token or session, and Host, Origin and
-  fetch-site checks apply to the dashboard. Sign-in links last 60 seconds and work once.
+- **Local by default.** The service binds to `127.0.0.1`. Requests need a token or session, and Host, Origin and
+  fetch-site checks apply to the dashboard. Sign-in links last 60 seconds and work once. Nothing else listens unless you
+  turn on LAN access (below).
+- **LAN access is off until you turn it on, and then it is narrow.** `waves lan on <your private address>` (it always asks for your
+  passphrase; the Settings page also accepts an unlocked window) takes effect after `waves restart`, which interrupts running work, so
+  restart when nothing runs. It adds a second listener on that one address and the same port as the dashboard (7317 unless you changed it), always over HTTPS with a
+  certificate Waves makes for it (`lan-cert.pem` and `lan-key.pem` in `~/.config/waves`, mode 600). If the certificate cannot be
+  made, or the address and port cannot be opened, Waves does not start; it never falls back to plain HTTP. If this computer no longer has that
+  address (the network changed), Waves starts with LAN access off and says so. Only an address of this computer from the private ranges (192.168.x.x, 10.x.x.x, 172.16-31.x.x, or an IPv6 fc00::/7 address) is accepted; a public or Tailscale (100.64.x.x) address is refused. On that
+  listener only a dashboard session works: operator, guard, lease and MCP tokens, `/mcp` and the guard routes are refused (and
+  recorded), and only the LAN address is accepted as the Host, which closes DNS rebinding. Loopback keeps working as before.
+- **Pairing a phone needs your passphrase.** `waves open --lan` always asks; **Pair phone** in the dashboard also accepts an unlocked window. Turn LAN access on and restart first, or pairing is refused. It prints a link and QR code
+  that works once for 60 seconds. The phone will warn about the certificate, because Waves made it: compare the SHA-256 shown
+  with the one on the computer (`waves doctor`) before you continue. A phone session is an ordinary dashboard session, valid for 12 hours: phase
+  approvals always ask for your passphrase typed on that phone, other approvals follow the same rule as in any browser (an
+  unlocked window covers them while it lasts), and it can cancel, retry or release work without a passphrase, as any signed-in
+  browser can. If you lose the phone, press **Sign out** for it in Settings; that acts at once. Settings lists every signed-in browser with its last
+  use and a **Sign out** button, and turning LAN access off (it acts at once) or changing the address signs out every browser that came in over the network.
+- **Limits on the network address.** Sign-in attempts, link checks and health checks are limited to 30 a minute per address (an IPv6
+  network counts as one address). The listener speaks TLS 1.3 only. A browser session works only on the address that made it. The
+  certificate lasts 365 days and is made again at the next start when the address changed or fewer than 30 days remain: its fingerprint
+  then changes and the phone's browser warns again, so compare it again. Turning LAN access off acts at once, although the listener stays
+  open, answering only that it is off, until the next restart.
+- **The certificate is trusted on first use, so pair only on a network you trust.** The phone cannot check a certificate Waves
+  made itself. Someone who can intercept traffic on your network (for example by spoofing the router) could sit between the
+  phone and Waves if you click through the warning without comparing the fingerprint, and would then see the sign-in code and
+  anything you type, including your passphrase. If the fingerprint does not match, stop.
+- **Waves does not decide who is on your network.** Anyone who can reach that address can open the sign-in page, but cannot
+  get in without a link you made or a session. Do not forward that port to the internet. Inside WSL2 the address is usually
+  not reachable from other devices at all unless Windows forwards the port or uses mirrored networking.
 - **Approvals, state changes and refusals are recorded** in an append-only audit log with a hash chain: decisions,
   state transitions, refused attempts, guard denials and policy changes. It is verified at
   start, on every status request and before every approval. If a record was altered, approvals are blocked until

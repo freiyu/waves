@@ -17,7 +17,7 @@
     facts?: Array<{ label: string; value: string; mono?: boolean }>;
     extra?: Snippet;
     confirm: string;
-    /** The word shown when the service accepted it, for example "Approved". */
+    /** The word shown when the service accepted it, for example "Approved". Empty: no mark (the caller opens its own result). */
     done: string;
     danger?: boolean;
     /** False when a held elevation already covers the action. */
@@ -46,7 +46,7 @@
     const typed = pass;
     pass = ''; // the passphrase never stays in the page longer than the call
     const [word, bad] = [done, danger]; // read now: on success the caller may change or close the dialog
-    if (await attempt.run(() => onconfirm(typed))) showDone(word, bad);
+    if ((await attempt.run(() => onconfirm(typed))) && word) showDone(word, bad);
     // The dialog is still open after a success only if the caller keeps it; either way the field takes focus again.
     document.getElementById('su-pass')?.focus();
   }

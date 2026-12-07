@@ -11,6 +11,12 @@
   import Btn from '../lib/Btn.svelte';
   import View from '../lib/View.svelte';
   import StepUpDialog from '../lib/StepUpDialog.svelte';
+  import LanPanel from '../lib/LanPanel.svelte';
+  import Table from '../lib/Table.svelte';
+  import type { Column } from '../lib/table';
+  import type { SessionEntry } from '../api/models';
+  import Confirm from '../lib/Confirm.svelte';
+  import { visible } from '../lib/text';
 
   const a = app();
   const res = resource(() => a.api.settings());
@@ -32,6 +38,27 @@
       error = x instanceof ApiError ? `${x.message} ${x.nextStep}` : String(x);
     }
   }
+  // Browsers that are signed in: this one, and any phone that paired over the network.
+  const sessions = resource(() => a.api.sessions());
+  let signing = $state<SessionEntry | null>(null);
+  async function signOutOf(e: SessionEntry) {
+    if (e.current) {
+      signing = null;
+      await a.signOut(); // ends this session and shows the signed-out page
+      return;
+    }
+    await a.api.revokeSession(e.ref);
+    signing = null;
+    toast.success(`${visible(e.device)} signed out`);
+    await sessions.reload();
+  }
+  const sessionCols: Column<SessionEntry>[] = [
+    { key: 'device', label: 'Browser', sort: (r) => r.device, text: (r) => visible(r.device) + (r.current ? ' (this one)' : '') },
+    { key: 'via', label: 'Came in', text: (r) => (r.via === 'lan' ? 'Over the network' : 'On this computer') },
+    { key: 'seen', label: 'Last active', sort: (r) => r.last_seen_at ?? r.created_at, text: (r) => (r.last_seen_at ? ago(r.last_seen_at) : '—') },
+    { key: 'since', label: 'Signed in', sort: (r) => r.created_at, text: (r) => ago(r.created_at) },
+    { key: 'act', label: '', cell: signCell },
+  ];
   let backing = $state(false);
   async function doBackup() {
     backing = true;
@@ -54,6 +81,10 @@
   <Btn sm disabled={draft[k] === undefined || draft[k] === s[k]} onclick={() => save(k)}>Save</Btn>
 {/snippet}
 
+{#snippet signCell(r: SessionEntry)}
+  <Btn sm onclick={() => (signing = r)}>{r.current ? 'Sign out here' : 'Sign out'}</Btn>
+{/snippet}
+
 <PageHead title="Settings" />
 <View {res} label="settings">
   {#snippet children(s)}
@@ -63,7 +94,14 @@
       <div class="list-row"><div class="lbl-col"><b>Elevation window</b><div class="small muted">How long an elevation lasts. It covers locked settings and the Workflow, Result and Risky action approvals. Phase gates always ask.</div></div>
         <span class="value">{s.elevation_window_min} min</span>
         <Btn sm lock onclick={() => (locked = { key: 'elevation_window_min', label: 'Elevation window (minutes)', value: s.elevation_window_min })}>Edit with passphrase</Btn></div>
-      <div class="list-row"><div class="lbl-col"><b>Network</b><div class="small muted">Listening on <span class="mono">{s.listen}</span>. LAN access is {s.lan_enabled ? 'on' : 'off'}.</div></div></div>
+    </Panel>
+    <LanPanel {s} onchange={(n) => { res.set(n); void sessions.reload(); }} />
+    <Panel title="Signed-in browsers">
+      <View res={sessions} label="signed-in browsers">
+        {#snippet children(l)}
+          <Table label="Signed-in browsers" rows={l.items} columns={sessionCols} rowKey={(r) => r.ref} initialSort={{ key: 'seen', dir: 'desc' }} />
+        {/snippet}
+      </View>
     </Panel>
     <Panel title="Execution">
       <div class="list-row"><div class="lbl-col"><b>Concurrent executions</b><div class="small muted">Global limit {s.max_concurrent} of hard cap {s.hard_cap}. One code-changing execution per workspace.</div></div>
@@ -79,6 +117,12 @@
       <div class="list-row"><div class="lbl-col"><b>Backup</b><div class="small muted">{s.last_backup_at ? `Last backup ${ago(s.last_backup_at)} · ${bytes(s.last_backup_bytes ?? 0)}` : 'No backup yet.'}</div></div><Btn disabled={backing} onclick={doBackup}>{backing ? 'Backing up…' : 'Back up now'}</Btn></div>
       <div class="list-row"><div class="lbl-col"><b>Restore</b><div class="small muted">Offline only. Stop the service, then run <span class="mono">waves restore</span> in a terminal.</div></div><span class="muted small">Not available here</span></div>
     </Panel>
+    {#if signing}
+      {@const e = signing}
+      <Confirm title={e.current ? 'Sign out of this browser' : `Sign out ${visible(e.device)}`} confirm="Sign out" kind="dng" onconfirm={() => signOutOf(e)} oncancel={() => (signing = null)}>
+        <p>{e.current ? 'You will have to sign in again with a link from the terminal: waves open.' : 'That browser loses access at once. It needs a new sign-in link to come back: waves open, or Pair phone.'}</p>
+      </Confirm>
+    {/if}
     {#if locked}
       {@const l = locked}
       <StepUpDialog

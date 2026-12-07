@@ -56,6 +56,12 @@ type Service struct {
 	// credentials, so flooding one kind cannot push the other out of the log.
 	refusals refusalLimit
 	bypasses refusalLimit
+	// lanRefusals caps what the network listener records, so a flood from another device cannot push real refusals out of the log.
+	lanRefusals refusalLimit
+	// replays caps the records of used or expired sign-in links: anyone who once saw a code can send it again.
+	replays refusalLimit
+	// seen holds when each session's last use was last written (sessions.last_seen_at), so a busy page writes once a minute.
+	seen sync.Map
 }
 
 // New returns a Service. It does not start background work; see Start.

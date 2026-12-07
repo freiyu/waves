@@ -185,7 +185,7 @@ td:is([data-key="task"], [data-key="subject"], [data-key="title"], [data-key="ms
   table.cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   table.cards tr { padding: 10px 14px; border-bottom: 1px solid var(--border); }
   table.cards td { height: auto; padding: 2px 0; border: 0; white-space: normal; }
-  table.cards td[data-label]::before { content: attr(data-label) ': '; color: var(--text-muted); font-size: 12px; }
+  table.cards td[data-label]:not([data-label=''])::before { content: attr(data-label) ': '; color: var(--text-muted); font-size: 12px; }
   table.cards td.first::before, table.cards td[data-key='menu']::before { content: none; }
   .kv { grid-template-columns: 1fr; gap: 0; }
   .kv dt { margin-top: 8px; font-size: 12px; line-height: 16px; }
@@ -518,3 +518,6 @@ h3.h2 { font-size: 24px; line-height: 32px; font-weight: 800; }
 .tasklist li > :first-child { margin-top: 3px; }
 @media (max-width: 1180px) { .projcols, .reviewcols { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
 @media (max-width: 760px) { .sumstrip { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
+/* Pair phone: the code sits on white in both themes, because a scanner needs dark on light. */
+.qrbox { width: min(240px, 100%); margin: 0 auto 12px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; line-height: 0; }
+.qrbox svg { display: block; width: 100%; height: auto; }

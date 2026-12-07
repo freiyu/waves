@@ -9,7 +9,7 @@ import { MockBus } from './bus';
 
 export interface MockOptions {
   now?: number;
-  /** URL scenario: empty, error, slow, chain_broken, reset, drift, first_run, signed_out, locked, stale, layout_flaky. */
+  /** URL scenario: empty, error, slow, chain_broken, reset, drift, first_run, signed_out, locked, stale, layout_flaky, lan (LAN access running). */
   scenario?: string;
   latencyMs?: number;
   /** Milliseconds between log lines of the running execution, as a live agent would write them. 0 or absent: none. */
@@ -40,6 +40,7 @@ export function createMock(opts: MockOptions = {}) {
   if (scenario === 'reset') db.resetAlert = true;
   if (scenario === 'first_run') db.passphraseSet = false, (db.settings.passphrase_set = false);
   if (scenario === 'signed_out') db.signedIn = false;
+  if (scenario === 'lan') Object.assign(db.settings, { lan_enabled: true, lan_active: true, lan_host: '192.168.1.23', lan_listen: '192.168.1.23:7317' });
   let staleOnce = scenario === 'stale';
   // A saved arrangement whose first read fails.
   let layoutFails = scenario === 'layout_flaky';
@@ -147,6 +148,21 @@ export function createMock(opts: MockOptions = {}) {
   };
   r('GET /auth/session', () => ok(sessionInfo()));
   r('POST /auth/logout', () => { db.signedIn = false; return none(); });
+  r('GET /auth/sessions', () => ok({ items: db.sessions }));
+  r('DELETE /auth/sessions/{ref}', (c) => {
+    const i = db.sessions.findIndex((x) => x.ref === c.params.ref);
+    if (i < 0) throw fail(404, 'not_found', 'No such signed-in browser.', 'Reload the list.');
+    if (db.sessions[i]!.current) db.signedIn = false;
+    db.sessions.splice(i, 1);
+    return none();
+  });
+  r('POST /auth/pairing', (c) => {
+    requireElevation(c, undefined, ['window', 'single_use']);
+    if (!db.settings.lan_active) throw fail(409, 'invalid_state', 'LAN access is not running.', 'Turn it on in Settings (needs your passphrase), then run: waves restart');
+    // A fixed 25 x 25 pattern: the mock never needs a code a phone could read.
+    const qr = Array.from({ length: 25 }, (_, y) => Array.from({ length: 25 }, (_, x) => ((x * 7 + y * 13 + x * y) % 3 === 0 ? '1' : '0')).join(''));
+    return ok({ url: `https://${db.settings.lan_host}:7317/#/signin/mock-pairing-code`, expires_at: iso(now() + 60_000), fingerprint: '5E:A1:09:C4:7B:D2:38:F6:1C:90:AE:63:B7:0D:E5:42:8A:F3:21:6D:94:BC:07:D8:3F:E1:5A:C6:72:19:AB:80', qr }, 201);
+  });
   r('POST /auth/stepup', (c) => {
     if (!db.passphraseSet) throw fail(409, 'passphrase_not_set', 'No approval passphrase is set.', 'Run waves setup in a terminal.');
     // A broken chain blocks decisions, not the step-up itself: the acknowledgement needs one.
@@ -244,8 +260,19 @@ export function createMock(opts: MockOptions = {}) {
   r('PATCH /settings', (c) => {
     const b = c.body ?? {};
     // Unknown keys are refused, so a body can never reach hard caps, the listen address or LAN access.
-    const known = ['elevation_window_min', 'max_concurrent', 'heartbeat_interval_s', 'log_retention_days', 'waiting_max_h'];
+    const known = ['elevation_window_min', 'max_concurrent', 'heartbeat_interval_s', 'log_retention_days', 'waiting_max_h', 'lan_access', 'lan_host'];
     for (const k of Object.keys(b)) if (!known.includes(k)) throw fail(422, 'validation_failed', `The setting "${k}" cannot be changed here.`, 'Use the documented settings only.');
+    if (b.lan_access !== undefined || b.lan_host !== undefined) {
+      if (Object.keys(b).some((k) => k !== 'lan_access' && k !== 'lan_host')) throw fail(422, 'validation_failed', 'LAN access and the other settings cannot change in one request.', 'Send them as two requests.');
+      requireElevation(c, undefined, ['window', 'single_use']);
+      const host = b.lan_host ?? db.settings.lan_host;
+      const on = b.lan_access ?? db.settings.lan_enabled;
+      if (b.lan_host !== undefined && !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) throw fail(422, 'validation_failed', 'The LAN address must be a private network address of this computer, such as 192.168.1.23.', 'Find it with: ip -4 addr');
+      if (on && !host) throw fail(422, 'validation_failed', 'LAN access needs the address of this computer on your network.', 'Set lan_host, for example 192.168.1.23.');
+      if (!on || host !== db.settings.lan_host) db.sessions = db.sessions.filter((x) => x.via !== 'lan');
+      Object.assign(db.settings, { lan_enabled: on, lan_host: host, lan_restart_required: on !== db.settings.lan_active || (on && host !== db.settings.lan_host) });
+      return ok(db.settings);
+    }
     const sec = b.elevation_window_min !== undefined || b.max_concurrent !== undefined || b.waiting_max_h !== undefined;
     if (sec) requireElevation(c, undefined, ['window', 'single_use']);
     const bad = (m: string) => fail(422, 'validation_failed', m, 'Use a value in the allowed range.');

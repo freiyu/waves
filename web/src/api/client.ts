@@ -94,6 +94,9 @@ export function createClient(transport: Transport, session: Session) {
     consumeLink: (code: string) => call('post', '/auth/consume', { body: { code } satisfies ReqBody<paths['/auth/consume']['post']> }),
     session: () => call('get', '/auth/session'),
     logout: () => call('post', '/auth/logout'),
+    sessions: () => call('get', '/auth/sessions'),
+    revokeSession: (ref: string) => call('delete', '/auth/sessions/{ref}', { path: { ref } }),
+    pair: (elevation: string, device?: string) => call('post', '/auth/pairing', { body: { device }, elevation }),
     stepUp: (passphrase: string, approvalId?: string) =>
       call('post', '/auth/stepup', { body: { passphrase, approval_id: approvalId } satisfies ReqBody<paths['/auth/stepup']['post']> }),
     audit: (cursor?: string) => call('get', '/audit', list<'/audit'>({ limit: 50, cursor })),

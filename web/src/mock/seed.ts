@@ -2,7 +2,7 @@
 // fake. The story is kept consistent: states, counts and approvals agree.
 import type {
   ApprovalDetail, AuditRecord, ContextPackage, ExecutionDetail, GraphLayout, GuardDecision, Harness, PhaseReview, Project,
-  ProjectDetail, Requirement, Settings, WorkflowVersion,
+  ProjectDetail, Requirement, SessionEntry, Settings, WorkflowVersion,
 } from '../api/models';
 import type { components } from '../api/types';
 
@@ -39,6 +39,8 @@ export interface MockDb {
   guardDecisions: Map<string, GuardDecision[]>;
   audit: AuditRecord[];
   settings: Settings;
+  /** Signed-in browsers; the first one is this page. */
+  sessions: SessionEntry[];
   seq: number;
   /** Executions whose harness said its turn ended: id and since. Shown as waiting_since while the execution is running. */
   waiting: Map<string, string>;
@@ -426,13 +428,17 @@ export function seed(now = Date.now()): MockDb {
   ];
 
   const settings: Settings = {
-    passphrase_set: true, elevation_window_min: 5, listen: '127.0.0.1:7421', lan_enabled: false, max_concurrent: 2, hard_cap: 8, heartbeat_interval_s: 15, waiting_max_h: 8,
+    passphrase_set: true, elevation_window_min: 5, listen: '127.0.0.1:7421', lan_enabled: false, lan_host: '', lan_active: false, lan_restart_required: false, max_concurrent: 2, hard_cap: 8, heartbeat_interval_s: 15, waiting_max_h: 8,
     log_retention_days: 30, log_max_mb: 10, session_ttl_h: 12, last_backup_at: at(60 * 3), last_backup_bytes: 2_100_000,
   };
 
   return {
     now, signedIn: true, passphraseSet: true, chainBroken: false, resetAlert: false, elevations: new Map(), failures: 0, lockedUntil: 0, projects, details, otherTasks, requirements, workflows, versions,
     reviews, approvals, executions, logs, diffs, contexts, harnesses, guard, guardDecisions, audit, settings, seq: 1284,
+    sessions: [
+      { ref: 'ses_this', device: 'Chrome on Linux', via: 'loopback', created_at: at(60 * 2), last_seen_at: at(0), expires_at: at(-60 * 10), current: true },
+      { ref: 'ses_phone', device: 'Safari on iPhone', via: 'lan', created_at: at(60 * 26), last_seen_at: at(14), expires_at: at(-60 * 3), current: false },
+    ],
     waiting, layout: { nodes: {}, lines: {} },
   };
 }
