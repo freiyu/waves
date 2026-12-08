@@ -370,6 +370,8 @@ export function createMock(opts: MockOptions = {}) {
     return ok({ items: items.map(toApprovalSummary) });
   });
   r('GET /approvals/{id}', (c) => ok(db.approvals.get(c.params.id!) ?? (() => { throw fail(404, 'not_found', 'No such approval.', 'Open the approval inbox.'); })()));
+  const notes = new Map<string, Array<{ id: string; approval_id: string; phase: string; gate: 'start' | 'completion'; text: string; state: 'queued' | 'delivered' | 'acknowledged' | 'expired'; created_at: string }>>();
+  r('GET /projects/{id}/notes', (c) => ok({ items: (notes.get(c.params.id!) ?? []).slice(-50) }));
   r('POST /approvals/{id}/decision', (c) => {
     const a = db.approvals.get(c.params.id!);
     if (!a) throw fail(404, 'not_found', 'No such approval.', 'Open the approval inbox.');
@@ -377,6 +379,13 @@ export function createMock(opts: MockOptions = {}) {
     if (a.state !== 'pending') throw fail(409, 'invalid_state', `This approval is already ${a.state}.`, 'Nothing more to do.');
     if (db.chainBroken) throw fail(409, 'audit_chain_broken', 'Approvals are blocked.', 'A human must acknowledge the audit chain break first.', { record: 1212 });
     const rev = a.phase_id ? db.reviews.get(a.phase_id) : undefined;
+    const note = String(b.note ?? '').trim();
+    if (note) {
+      if (b.decision !== 'approve') throw fail(422, 'validation_failed', 'A note goes with an approval.', 'A rejection takes feedback instead.');
+      if (!['phase_start', 'phase_completion'].includes(a.category)) throw fail(422, 'validation_failed', 'This approval does not carry a note.', 'Only the start and the completion of a phase do.');
+      if ([...note].length > 2000) throw fail(422, 'validation_failed', 'A note holds at most 2000 characters.', 'Shorten it.');
+      if (hasHidden(note)) throw fail(422, 'validation_failed', 'The note holds hidden characters.', 'Retype the text.');
+    }
     if (b.decision === 'approve') {
       const el = requireElevation(c, a.id, a.step_up === 'every_time' ? ['single_use'] : ['single_use', 'window']);
       if (staleOnce) { staleOnce = false; a.subject_hash += '_changed'; }
@@ -388,6 +397,12 @@ export function createMock(opts: MockOptions = {}) {
       if (a.reject_needs_stepup) requireElevation(c, a.id, ['single_use', 'window']);
     } else throw fail(422, 'validation_failed', 'The decision must be approve or reject.');
     const approve = b.decision === 'approve';
+    if (note) {
+      const list = notes.get(a.project_id) ?? [];
+      list.push({ id: `pnt_mock${list.length + 1}`, approval_id: a.id, phase: (rev?.phase.code ?? a.subject).toString(), gate: a.category === 'phase_start' ? 'start' : 'completion', text: note, state: 'queued', created_at: iso(now()) });
+      notes.set(a.project_id, list);
+      bus.emit('project.changed', { project_id: a.project_id });
+    }
     a.state = approve ? 'approved' : 'rejected';
     a.decided_at = iso(now());
     a.allowed_decisions = [];

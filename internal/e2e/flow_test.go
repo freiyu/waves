@@ -58,7 +58,7 @@ func TestCLIApprovalOnATerminal(t *testing.T) {
 	if out, err := i.tty([]string{"approval", "review", apr}, "approve\nwrong-key\n"); err == nil || !strings.Contains(out, "did not match") {
 		t.Fatalf("wrong phase key: %v %s", err, out)
 	}
-	out, err := i.tty([]string{"approval", "review", apr}, "approve\n"+key+"\n"+testPass+"\n")
+	out, err := i.tty([]string{"approval", "review", apr}, "approve\n"+key+"\nuse the small handler\n"+testPass+"\n")
 	if err != nil || !strings.Contains(out, "Recorded: approve.") {
 		t.Fatalf("CLI approve: %v\n%s", err, out)
 	}
@@ -67,6 +67,10 @@ func TestCLIApprovalOnATerminal(t *testing.T) {
 	}
 	if n := i.count(`SELECT count(*) FROM approvals WHERE id = ? AND decided_by_scope = 'human' AND stepup_method = 'passphrase' AND tty = 1 AND client = 'cli' AND source_addr IS NOT NULL`, apr); n != 1 {
 		t.Fatal("approval lacks its AH-7 detail")
+	}
+	// The optional note typed before the passphrase waits for the agent that continues.
+	if n := i.count(`SELECT count(*) FROM approval_notes WHERE approval_id = ? AND state = 'queued' AND body = 'use the small handler'`, apr); n != 1 {
+		t.Fatal("the note typed in the CLI review was not queued")
 	}
 }
 

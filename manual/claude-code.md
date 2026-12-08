@@ -100,6 +100,21 @@ with a message waiting, the turn goes on with the message as the reason. The age
   claude-code` or **Connect again** on the Harnesses page). Until then the agent sees a message when it reports progress.
 - At most 2000 characters per message, ten waiting per execution, 200 in all, and about 8000 characters handed over per hook call.
 
+## A note when you approve a phase
+
+When you approve the start or the completion of a phase you can add a note for the agent that continues (the dashboard form,
+the approval dialog, or the question `waves approval review` asks before your passphrase). Nothing needs to be running: the note
+is queued. When an agent claims its next task, Waves returns the note with the claim (`notes_from_human`) and lists it under
+**Notes from the human** in the task's context. The agent confirms it with the id in `acknowledged` of `waves_report_progress`.
+The project overview shows each note as Queued, Delivered, not confirmed, Confirmed by the agent, or Not delivered.
+
+- **It does not wake an idle session.** A note is not pushed into a session that waits for you; type in the agent's session to
+  start the next phase. The note arrives when it claims a task.
+- **A note is not an approval and not a command Waves can enforce.** The agent has no way to check that you wrote it, and a model may ignore it.
+- A note waits until a claim; a note delivered to an execution that ended without confirming it is handed over again at the
+  next claim. A note is withdrawn when the approved workflow is replaced or the project is removed.
+- At most 2000 characters, one note per approval, about 8000 characters handed over at one claim.
+
 ## Things worth knowing
 
 - **Observed** with Claude Code 2.1.x in headless mode (`claude -p`): MCP pickup from `.mcp.json`, the hook on

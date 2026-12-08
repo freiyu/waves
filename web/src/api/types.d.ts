@@ -2124,6 +2124,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Notes written when approving a phase, for the agent that continues, and what became of them
+         * @description Scope: op
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContractApprovalNoteList"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContractErrorBody"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{id}/planning-requests": {
         parameters: {
             query?: never;
@@ -2750,6 +2800,25 @@ export interface components {
             items: components["schemas"]["ContractApprovalSummary"][];
             next_cursor?: string;
         };
+        ContractApprovalNote: {
+            /** Format: date-time */
+            acknowledged_at?: null | string;
+            approval_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            delivered_at?: null | string;
+            /** @enum {string} */
+            gate: "start" | "completion";
+            id: string;
+            phase: string;
+            /** @enum {string} */
+            state: "queued" | "delivered" | "acknowledged" | "expired";
+            text: string;
+        };
+        ContractApprovalNoteList: {
+            items: components["schemas"]["ContractApprovalNote"][];
+        };
         ContractApprovalSummary: {
             /** @enum {string} */
             category: "workflow" | "phase_start" | "phase_completion" | "task_execution" | "risky_action" | "result";
@@ -2856,6 +2925,7 @@ export interface components {
             /** @enum {string} */
             decision: "approve" | "reject";
             feedback?: string;
+            note?: string;
             override_reason?: string;
             subject_hash: string;
         };

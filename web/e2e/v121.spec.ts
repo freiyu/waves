@@ -457,7 +457,7 @@ test.describe('after the passphrase', () => {
 
   test('the review form and the unlock say what happened in their own word', async ({ page }) => {
     await open(page, '#/projects/prj_docs/review');
-    await page.getByLabel(/Note for the agent/).fill('The build still fails.');
+    await page.getByLabel(/What must change/).fill('The build still fails.');
     await page.getByLabel('Approval passphrase').fill(PASS);
     await page.getByRole('button', { name: 'Reject', exact: true }).click();
     await expect(mark(page).getByText('Rejected', { exact: true })).toBeVisible();
@@ -486,7 +486,7 @@ test.describe('after the passphrase', () => {
     expect(await css(holder, 'animation-name')).not.toContain('w-shake');
 
     await open(page, '#/projects/prj_docs/review', '?scenario=default');
-    await page.getByLabel(/Note for the agent/).fill('The build still fails.');
+    await page.getByLabel(/What must change/).fill('The build still fails.');
     await page.getByLabel('Approval passphrase').fill(PASS);
     await page.getByRole('button', { name: 'Reject', exact: true }).click();
     await expect(mark(page).getByText('Rejected', { exact: true })).toBeVisible();

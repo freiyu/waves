@@ -5,8 +5,10 @@
   import { app } from './app.svelte';
   import type { ApprovalDetail } from '../api/models';
   import { shellData } from './shell';
-  import { sendDecision } from './decide';
+  import { sendDecision, NOTE_GATES, NOTE_MAX } from './decide';
   import Btn from './Btn.svelte';
+  import Note from './Note.svelte';
+  import { plural } from './format';
   import StepUpDialog from './StepUpDialog.svelte';
 
   // `start` opens the confirmation straight away (an icon action in a table or on the Graph); `oncancel` then closes the flow.
@@ -20,7 +22,11 @@
   let mode = $state<null | 'approve' | 'reject'>(start ?? null);
   let override = $state('');
   let feedback = $state('');
+  let note = $state('');
 
+  const canNote = $derived(NOTE_GATES.includes(approval.category));
+  const noteTrim = $derived(note.trim());
+  const noteBad = $derived(hasHidden(note) || [...noteTrim].length > NOTE_MAX);
   const gate = $derived(approval.reject_needs_stepup); // the service says whether rejecting needs the passphrase
   const covered = $derived(!!a.elevationFor(approval));
   const needPass = $derived(mode === 'approve' ? !covered : gate && !covered);
@@ -34,12 +40,13 @@
     { label: 'Impact', value: approval.impact },
     ...(approval.will_cancel?.length && mode === 'approve' ? [{ label: 'Cancels', value: `${approval.will_cancel.length} ${approval.will_cancel.length === 1 ? 'task' : 'tasks'}: ` + approval.will_cancel.map((w) => w.task_code + (w.execution_id ? ' (running)' : '')).join(', ') }] : []),
     ...(overrideRequired && mode === 'approve' ? [{ label: 'Override reason', value: override.trim() }] : []),
+    ...(canNote && mode === 'approve' && noteTrim ? [{ label: 'Note for the agent', value: noteTrim }] : []),
   ]);
 
   async function confirm(pass: string) {
-    const res = await sendDecision(a, approval, { mode: mode!, passphrase: pass, needPass, feedback, override: overrideRequired ? override : undefined });
+    const res = await sendDecision(a, approval, { mode: mode!, passphrase: pass, needPass, feedback, override: overrideRequired ? override : undefined, note: canNote && mode === 'approve' ? note : undefined });
     mode = null;
-    override = feedback = '';
+    override = feedback = note = '';
     ondecided(res);
   }
 </script>
@@ -74,13 +81,21 @@
     danger={mode === 'reject'}
     needPassphrase={needPass}
     nopass={covered ? undefined : 'No passphrase is needed to reject this item.'}
-    incomplete={(mode === 'reject' && !feedback.trim()) || (mode === 'approve' && overrideRequired && !override.trim())}
+    incomplete={(mode === 'reject' && !feedback.trim()) || (mode === 'approve' && overrideRequired && !override.trim()) || (mode === 'approve' && canNote && noteBad)}
     onconfirm={confirm}
     oncancel={() => { mode = null; oncancel?.(); }}
   >
     {#snippet extra()}
       {#if start && mode === 'approve' && overrideRequired}
         <div><label class="lbl" for="override-q">Override reason (required: a validator failed)</label><textarea id="override-q" class="field" bind:value={override}></textarea></div>
+      {/if}
+      {#if mode === 'approve' && canNote}
+        <div>
+          <label class="lbl" for="note-q">Note for the agent (optional)</label>
+          <textarea id="note-q" class="field" rows="2" bind:value={note} placeholder="For example: keep the handler small in the next phase."></textarea>
+          <div class="small muted pt-1">It waits until the agent claims its next task and reaches it then. It is a note, not an approval, and it does not wake an agent that is idle.</div>
+          {#if noteBad}<div class="small" role="alert">{hasHidden(note) ? 'The note holds hidden characters. Delete them or retype the text.' : `The note is ${[...noteTrim].length - NOTE_MAX} characters too long.`}</div>{/if}
+        </div>
       {/if}
       {#if mode === 'reject'}
         <div><label class="lbl" for="feedback">Feedback (required)</label><textarea id="feedback" class="field" bind:value={feedback}></textarea></div>

@@ -1700,6 +1700,44 @@
         }
       }
     },
+    "/projects/{id}/notes": {
+      "get": {
+        "summary": "Notes written when approving a phase, for the agent that continues, and what became of them",
+        "description": "Scope: op",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractApprovalNoteList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects/{id}/planning-requests": {
       "post": {
         "summary": "Create a planning request for a harness",
@@ -2345,6 +2383,80 @@
         ],
         "type": "object"
       },
+      "ContractApprovalNote": {
+        "properties": {
+          "acknowledged_at": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approval_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "delivered_at": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gate": {
+            "enum": [
+              "start",
+              "completion"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "delivered",
+              "acknowledged",
+              "expired"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "approval_id",
+          "phase",
+          "gate",
+          "text",
+          "state",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "ContractApprovalNoteList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContractApprovalNote"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "ContractApprovalSummary": {
         "properties": {
           "category": {
@@ -2751,6 +2863,9 @@
             "type": "string"
           },
           "feedback": {
+            "type": "string"
+          },
+          "note": {
             "type": "string"
           },
           "override_reason": {

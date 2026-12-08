@@ -110,6 +110,7 @@ type Decision struct {
 	SubjectHash string
 	Feedback    string
 	Override    string
+	Note        string // optional, with the approval of a phase start or completion
 	Elevation   string
 }
 
@@ -139,6 +140,10 @@ func (s *Service) Decide(ctx context.Context, p Principal, d Decision) error {
 		}
 		if state != "pending" {
 			return errInvalidState("This approval is already "+state+".", "Nothing more to do.")
+		}
+		note, err := checkNote(cat, d.Decision, d.Note) // before the elevation is spent
+		if err != nil {
+			return err
 		}
 		cur, err := s.subjectHash(ctx, t, cat, stype, sid)
 		if err != nil {
@@ -173,13 +178,18 @@ func (s *Service) Decide(ctx context.Context, p Principal, d Decision) error {
 			return wrap(err, "record decision")
 		}
 		actor := Actor{Scope: scope, Ref: p.ActorRef()}
+		if note != "" {
+			if err := s.addNote(ctx, t, actor, d.ApprovalID, project, sid, note); err != nil {
+				return err
+			}
+		}
 		if err := s.applyDecision(ctx, t, cat, stype, sid, project, d.Decision == "approve", d.ApprovalID, actor); err != nil {
 			return err
 		}
 		t.publish("approval.changed", map[string]string{"approval_id": d.ApprovalID, "project_id": project, "category": cat, "state": newState})
 		t.publish("attention.changed", func() any { return map[string]int{"count": s.AttentionCount(ctx)} })
 		return t.audit(ctx, store.AuditRecord{Event: "approval." + newState, ActorScope: scope, ActorRef: p.ActorRef(), ProjectID: project, Subject: d.ApprovalID,
-			Detail: map[string]any{"category": cat, "subject": stype + ":" + sid, "credential": p.Kind, "stepup_method": method, "tty": p.TTY, "client": p.Client, "source": p.Source, "override": d.Override != ""}})
+			Detail: map[string]any{"category": cat, "subject": stype + ":" + sid, "credential": p.Kind, "stepup_method": method, "tty": p.TTY, "client": p.Client, "source": p.Source, "override": d.Override != "", "note": note != ""}})
 	})
 }
 
@@ -202,6 +212,9 @@ func (s *Service) applyDecision(ctx context.Context, t *Tx, cat, stype, sid, pro
 			// The new requirements replace the old ones at once: what the old version still has open ends here, and the agent
 			// chooses its next task from the new version. Nothing is rerun.
 			if err := s.supersedeRunning(ctx, t, old.String, project, a, aprID); err != nil {
+				return err
+			}
+			if err := expireNotes(ctx, t, project); err != nil {
 				return err
 			}
 			if err := move("workflow_version", old.String, "superseded", sysActor, ""); err != nil {

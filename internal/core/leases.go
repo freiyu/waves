@@ -48,6 +48,8 @@ type ClaimResult struct {
 	TaskID      string    `json:"task_id"`
 	ExpiresAt   time.Time `json:"expires_at"`
 	HeartbeatS  int       `json:"heartbeat_interval_s"`
+	// Notes are what the human wrote when approving a phase and nobody has taken yet. They are text, never an approval.
+	Notes []ClaimNote `json:"notes_from_human,omitempty"`
 }
 
 // AvailableTask is one claimable task.
@@ -185,6 +187,9 @@ func (s *Service) ClaimTask(ctx context.Context, p Principal, mcpSession, taskID
 			if err := s.bindToolUse(ctx, t, toolUseID, "", lease); err != nil {
 				return err
 			}
+		}
+		if res.Notes, err = s.takeNotes(ctx, t, project, res.ExecutionID); err != nil {
+			return err
 		}
 		t.afterCommit(s.pokeLeases)
 		return t.audit(ctx, store.AuditRecord{Event: "lease.granted", ActorScope: "agent", ActorRef: p.ActorRef(), ProjectID: project, Subject: lease, Detail: map[string]any{"task_id": taskID, "execution_id": res.ExecutionID}})
@@ -351,6 +356,9 @@ func (s *Service) ReportProgress(ctx context.Context, p Principal, mcpSession, t
 		}
 		t.afterCommit(func() { s.appendLog(l.execution, "progress "+message) })
 		if err := s.acknowledge(ctx, t, l.execution, acknowledged, Actor{Scope: "agent", Ref: p.ActorRef()}); err != nil {
+			return err
+		}
+		if err := s.acknowledgeNotes(ctx, t, l.execution, acknowledged, Actor{Scope: "agent", Ref: p.ActorRef()}); err != nil {
 			return err
 		}
 		out.PendingMessages, err = s.takeQueued(ctx, t, l.execution, "mcp", maxDeliveryRunes)

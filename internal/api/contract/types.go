@@ -489,6 +489,9 @@ type DecisionRequest struct {
 	SubjectHash    string `json:"subject_hash" required:"true"`
 	Feedback       string `json:"feedback,omitempty"`
 	OverrideReason string `json:"override_reason,omitempty"`
+	// Note is optional text for the agent that continues, kept with the approval of the start or the completion of a phase
+	// (never with a rejection, which takes Feedback). It is not an approval and changes nothing that is approved.
+	Note string `json:"note,omitempty"`
 }
 
 // ---- executions ----
@@ -540,6 +543,24 @@ type ExecutionMessage struct {
 
 type ExecutionMessageList struct {
 	Items []ExecutionMessage `json:"items" required:"true"`
+}
+
+// ApprovalNote is a note the human wrote when approving a phase, and what became of it.
+type ApprovalNote struct {
+	ID         string `json:"id" required:"true"`
+	ApprovalID string `json:"approval_id" required:"true"`
+	// Phase is the key of the phase that was approved, Gate is the approval that carried the note.
+	Phase          string     `json:"phase" required:"true"`
+	Gate           string     `json:"gate" required:"true" enum:"start,completion"`
+	Text           string     `json:"text" required:"true"`
+	State          string     `json:"state" required:"true" enum:"queued,delivered,acknowledged,expired"`
+	CreatedAt      time.Time  `json:"created_at" required:"true"`
+	DeliveredAt    *time.Time `json:"delivered_at,omitempty"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
+}
+
+type ApprovalNoteList struct {
+	Items []ApprovalNote `json:"items" required:"true"`
 }
 
 type SendMessageRequest struct {

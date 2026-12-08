@@ -22,6 +22,7 @@ func (s *Server) agentHandlers() map[string]handler {
 		"POST /tasks/{id}/retry":                s.retryTask,
 		"GET /executions/{id}/messages":         s.listMessages,
 		"POST /executions/{id}/messages":        s.sendMessage,
+		"GET /projects/{id}/notes":              s.listNotes,
 		"GET /harnesses":                        s.harnesses,
 		"GET /projects/{id}/guard":              s.guardInfo,
 		"GET /projects/{id}/guard/decisions":    s.guardDecisions,
@@ -254,6 +255,14 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, p core.Prin
 
 func (s *Server) listMessages(w http.ResponseWriter, r *http.Request, p core.Principal) error {
 	l, err := s.core.ListMessages(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, l)
+}
+
+func (s *Server) listNotes(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	l, err := s.core.ListNotes(r.Context(), p, r.PathValue("id"))
 	if err != nil {
 		return err
 	}

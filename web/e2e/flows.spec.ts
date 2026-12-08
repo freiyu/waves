@@ -134,7 +134,7 @@ test.describe('approval and step-up', () => {
     await open(page, '#/projects/prj_docs/review');
     const reject = page.getByRole('button', { name: 'Reject', exact: true });
     await expect(reject).toBeDisabled();
-    await page.getByLabel(/Note for the agent/).fill('The build still fails.');
+    await page.getByLabel(/What must change/).fill('The build still fails.');
     await expect(reject).toBeDisabled(); // no passphrase yet
     await page.getByLabel('Approval passphrase').fill(PASS);
     await expect(reject).toBeEnabled();
@@ -555,7 +555,7 @@ test.describe('checklist', () => {
 test.describe('revision', () => {
   test('a rejected phase review lets the human reopen tasks with the passphrase', async ({ page }) => {
     await open(page, '#/phases/phs_d1/review');
-    await page.getByLabel(/Note for the agent/).fill('The install guide still names the old flag.');
+    await page.getByLabel(/What must change/).fill('The install guide still names the old flag.');
     await page.getByLabel('Approval passphrase').fill(PASS);
     await page.getByRole('button', { name: 'Reject', exact: true }).click();
     let dlg;

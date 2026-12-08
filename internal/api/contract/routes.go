@@ -79,6 +79,7 @@ var Routes = []Route{
 	{Method: "POST", Path: "/tasks/{id}/retry", Scope: "op", Summary: "Blocked task back to Ready (refused while an execution of it is open)", Req: RetryTaskRequest{}, Status: 204},
 	{Method: "GET", Path: "/executions/{id}/messages", Scope: "op", Summary: "Messages queued for the agent of this execution", Req: IDPath{}, Resp: ExecutionMessageList{}},
 	{Method: "POST", Path: "/executions/{id}/messages", Scope: "op", Summary: "Queue a message for the agent of a running execution (never an approval)", Req: SendMessageRequest{}, Resp: ExecutionMessage{}, Status: 201},
+	{Method: "GET", Path: "/projects/{id}/notes", Scope: "op", Summary: "Notes written when approving a phase, for the agent that continues, and what became of them", Req: IDPath{}, Resp: ApprovalNoteList{}},
 	{Method: "POST", Path: "/executions/{id}/orphans/stop", Scope: "op", Summary: "Stop orphaned tool processes", Req: IDPath{}, Resp: ExecutionDetail{}},
 
 	{Method: "GET", Path: "/harnesses", Scope: "op", Summary: "Harnesses and capabilities", Resp: HarnessList{}},

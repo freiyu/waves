@@ -155,6 +155,8 @@ export function createClient(transport: Transport, session: Session) {
       retryTask: (id: string) => call('post', '/tasks/{id}/retry', { path: { id } }),
       /** Messages the human queued for an execution (the last 50, oldest first). */
       messages: (id: string) => call('get', '/executions/{id}/messages', { path: { id } }),
+      /** Notes written when approving a phase, and what became of them. */
+      notes: (projectId: string) => call('get', '/projects/{id}/notes', { path: { id: projectId } }),
       sendMessage: (id: string, text: string) => call('post', '/executions/{id}/messages', { path: { id }, body: { text } }),
       /** Projects registered as forks of another project. */
       forks: async (): Promise<{ items: ForkLink[] }> => {

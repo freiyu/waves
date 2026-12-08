@@ -293,7 +293,7 @@ type progressIn struct {
 	Message    string `json:"message" jsonschema:"what you did or found"`
 	Percent    *int   `json:"percent,omitempty"`
 	// Acknowledged confirms messages from the human that you read (the ids of pending_messages).
-	Acknowledged []string `json:"acknowledged,omitempty" jsonschema:"ids of messages from the human that you have read"`
+	Acknowledged []string `json:"acknowledged,omitempty" jsonschema:"ids of messages or notes from the human that you have read"`
 }
 type blockerIn struct {
 	LeaseToken string `json:"lease_token,omitempty"`

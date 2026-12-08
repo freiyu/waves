@@ -153,6 +153,9 @@ func (s *Service) RemoveProject(ctx context.Context, p Principal, id string) err
 		if _, err := t.ExecContext(ctx, `UPDATE projects SET removed_at = ?, is_active = 0 WHERE id = ?`, s.ts(), id); err != nil {
 			return wrap(err, "remove project")
 		}
+		if err := expireNotes(ctx, t, id); err != nil {
+			return err
+		}
 		if _, err := t.ExecContext(ctx, `UPDATE projects SET fork_of = NULL WHERE fork_of = ?`, id); err != nil {
 			return wrap(err, "clear forks of the removed project")
 		}

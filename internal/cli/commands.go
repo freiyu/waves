@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/term"
 
@@ -856,6 +857,19 @@ func (e *Env) review(ctx context.Context, c *client, id string) error {
 					return err
 				}
 				body["override_reason"] = reason
+			}
+		}
+		if d.PhaseID != "" {
+			note, err := e.readLine("Note for the agent (optional, Enter skips). Kept until the agent claims its next task; not an approval: ")
+			if err != nil {
+				return err
+			}
+			if utf8.RuneCountInString(note) > 2000 {
+				return errors.New("a note holds at most 2000 characters; nothing was approved")
+			}
+			if note != "" {
+				fmt.Fprintf(e.Out, "Note kept: %d characters.\n", utf8.RuneCountInString(note))
+				body["note"] = note
 			}
 		}
 	case "reject":

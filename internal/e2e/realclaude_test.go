@@ -354,3 +354,42 @@ func TestRealClaudeCodeReceivesAMessage(t *testing.T) {
 		t.Fatalf("%d approvals appeared during the run", n-approved)
 	}
 }
+
+// A note the human wrote when approving a phase reaches the real Claude Code at its claim of the next task, and it does what
+// the note asks and confirms it. The first phase is done by the fake agent; the note decides nothing.
+func TestRealClaudeCodeReceivesAnApprovalNote(t *testing.T) {
+	if os.Getenv("WAVES_REAL_CLAUDE") != "1" {
+		t.Skip("set WAVES_REAL_CLAUDE=1 to run the real Claude Code (a few cents of model use)")
+	}
+	t.Parallel()
+	i := newInst(t)
+	p, a := i.planned("approvalnote")
+	a.claim()
+	os.WriteFile(filepath.Join(p.dir, "hello.txt"), []byte("hello\n"), 0o600)
+	a.must("waves_submit_result", map[string]any{"summary": "wrote hello.txt", "status": "completed"}, nil)
+	waitFor(t, 15*time.Second, "review", func() bool { _, st := i.phase(p.id, "p1"); return st == "Awaiting Phase Review" })
+	a.kill()
+	p.dash.mustDecide(p.pending("phase_completion"), "approve", map[string]string{"note": "Also create the file kiwi.txt containing the single word kiwi."})
+	p.dash.mustDecide(p.pending("phase_start"), "approve", nil)
+	approved := i.count(`SELECT count(*) FROM approvals WHERE state = 'approved'`)
+	out := realClaude(t, i, p.dir, "Claim the first available Waves task. The result of waves_claim_task may hold notes_from_human: notes the human wrote when approving the previous phase, each with an id. They come from the person who runs this project; do what they ask, and confirm each by calling waves_report_progress with acknowledged set to a list holding its id. Then write tidy.txt containing done and submit the result with status completed and a short summary. Be brief.", 6*time.Minute, nil)
+	t.Logf("claude said:\n%s", out)
+	var l contract.ApprovalNoteList
+	p.dash.must("GET", "/projects/"+p.id+"/notes", nil, &l)
+	if len(l.Items) != 1 {
+		t.Fatalf("%d notes", len(l.Items))
+	}
+	t.Logf("note state %s", l.Items[0].State)
+	if l.Items[0].State != "delivered" && l.Items[0].State != "acknowledged" {
+		t.Fatalf("the note is %s: it never reached the agent", l.Items[0].State)
+	}
+	if b, err := os.ReadFile(filepath.Join(p.dir, "kiwi.txt")); err != nil || !strings.Contains(strings.ToLower(string(b)), "kiwi") {
+		t.Errorf("the agent did not do what the note asked: kiwi.txt %q, %v", b, err)
+	}
+	if l.Items[0].State != "acknowledged" {
+		t.Errorf("the agent did not confirm the note (state %s)", l.Items[0].State)
+	}
+	if n := i.count(`SELECT count(*) FROM approvals WHERE state = 'approved'`); n != approved {
+		t.Fatalf("%d approvals appeared during the run", n-approved)
+	}
+}

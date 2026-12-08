@@ -232,12 +232,13 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request, p core.Principal
 		SubjectHash    string `json:"subject_hash"`
 		Feedback       string `json:"feedback"`
 		OverrideReason string `json:"override_reason"`
+		Note           string `json:"note"`
 	}
 	if err := decode(r, &req); err != nil {
 		return err
 	}
 	err := s.core.Decide(r.Context(), p, core.Decision{ApprovalID: r.PathValue("id"), Decision: req.Decision, SubjectHash: req.SubjectHash,
-		Feedback: req.Feedback, Override: req.OverrideReason, Elevation: r.Header.Get(headerElev)})
+		Feedback: req.Feedback, Override: req.OverrideReason, Note: req.Note, Elevation: r.Header.Get(headerElev)})
 	if err != nil {
 		return err
 	}

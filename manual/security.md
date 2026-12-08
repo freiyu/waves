@@ -91,6 +91,18 @@ agent can still edit the file through the shell, and nothing alerts you until yo
 Waves hook entry and `disableAllHooks` in `.claude/settings.local.json`. It does not look at other hooks in that
 file, its `env` setting, other settings files, or `.mcp.json`. Changes to the two connection files also show in execution diffs, even if git ignores them.
 
+## Notes on an approval
+
+- A note is written only by your own decision on the start or completion of a phase, with the passphrase that decision asks for.
+  The operator token and a session without that passphrase cannot write a note, lease, guard and MCP credentials can neither
+  write nor list them, and there is no MCP tool for it. You (a signed-in browser or the operator token) can list them. A note is stored as text for the agent; nothing in Waves reads it to decide anything, and
+  it does not open the next phase.
+- The text is checked like other agent text, shown with unsafe characters spelled out, and kept out of the audit log (the log
+  holds its id and length). It is stored as plain text in the database and its backups.
+- A program running as you that can write the database file directly could forge a note, as it could forge much else; this
+  sits inside the boundary this page calls not defended. The agent sees the note's label, which says it is a note and not an
+  approval, but it cannot prove who wrote it.
+
 ## Messages to a running task
 
 - Only the dashboard (a signed-in browser, also a phone) and the operator token can queue a message. Lease, guard and MCP

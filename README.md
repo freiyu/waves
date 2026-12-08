@@ -157,6 +157,7 @@ says what Waves enforces and what it does not.
 | `waves task list` | tasks of the active project |
 | `waves execution list` / `waves execution logs <id> -f` | running and past agent work |
 | `waves execution say <id> "<text>"` | queue a message for a running task (the dashboard has a box for it on the execution page). It is text, never an approval; the agent gets it after its next tool call or stop |
+| `waves approval review <id>` | review an approval on a terminal; for a phase it also asks for an optional note for the agent (it waits until the agent claims its next task) |
 | `waves approval list` | approvals waiting for you |
 | `waves guard enforce` | deny Claude Code's file-editing tools (Write, Edit, MultiEdit, NotebookEdit) without a lease, outside the task's workspace, or on protected files. The default policy `audit` only records. **Shell commands are not inspected while a task is leased.** Sessions Waves never saw are allowed unless the project's unmanaged-sessions setting is `deny`. Changing the policy asks for your passphrase |
 | `waves update` | replace the binary with the newest release (`--version X` for a specific one, `--from <folder>` for files you downloaded). Refuses while executions are running, and an older release, unless you pass `--force` |
@@ -179,6 +180,7 @@ says what Waves enforces and what it does not.
   last task of a phase is Done, on what the agent just wrote. Read them when you approve the workflow.
 - **A connected session has no time limit.** A Claude Code session that stays connected keeps its task, its workspace lock
   and its slot, even if it hangs, until you **Release** it.
+- **A note on an approval is not an approval either.** The optional note you write when you approve a phase waits for the agent's next claim; it carries no power over any gate.
 - **A message is not an approval.** Text you queue for a running agent reaches it through hooks, and an agent cannot prove who wrote it. Phase gates still ask for your passphrase every time.
 - **Partial work needs no passphrase.** Accepting a partial result after an interruption needs only the operator token. The
   task becomes Done and the phase review marks it; completing the phase still needs your passphrase.

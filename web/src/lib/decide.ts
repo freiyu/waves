@@ -11,7 +11,13 @@ export interface Decision {
   feedback: string;
   /** Sent with an approval only, when the review says it needs a written reason. */
   override?: string;
+  /** Sent with the approval of a phase start or completion only: text for the agent that continues. Empty is no note. */
+  note?: string;
 }
+
+/** The gates whose approval can carry a note for the agent. */
+export const NOTE_GATES = ['phase_start', 'phase_completion'];
+export const NOTE_MAX = 2000;
 
 export async function sendDecision(a: App, approval: ApprovalDetail, d: Decision): Promise<ApprovalDetail> {
   const reject = d.mode === 'reject';
@@ -26,7 +32,7 @@ export async function sendDecision(a: App, approval: ApprovalDetail, d: Decision
       approval.id,
       reject
         ? { decision: 'reject', subject_hash: approval.subject_hash, feedback: d.feedback.trim() }
-        : { decision: 'approve', subject_hash: approval.subject_hash, override_reason: d.override?.trim() || undefined },
+        : { decision: 'approve', subject_hash: approval.subject_hash, override_reason: d.override?.trim() || undefined, note: d.note?.trim() || undefined },
       secret,
     );
   } finally {

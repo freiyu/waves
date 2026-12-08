@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.21
+
+**A note when you approve a phase**
+- Approving the start or the completion of a phase can carry an optional **note for the agent** (up to 2000 characters):
+  in the phase review form, in the approval dialog, and from a terminal (`waves approval review` asks for it before your
+  passphrase; Enter skips it). Rejecting keeps its own feedback field, as before.
+- The note waits until an agent claims a task of the project, then Waves hands it over with the claim (`notes_from_human`),
+  puts it in the task's delivered context as **Notes from the human**, and the agent confirms it with the id in
+  `acknowledged` of `waves_report_progress`. The project overview lists the notes with what became of each: **Queued**, **Delivered, not confirmed**, **Confirmed by the agent**, **Not delivered** (the workflow was replaced first). A note
+  delivered to an execution that then failed, was cancelled or interrupted, and was never confirmed, is handed over again at the next claim.
+- A note is text, never an approval. Only your passphrase-confirmed decision can write one; no agent, lease, guard or MCP
+  credential can write or list notes, and a note does not open the next phase. Note text is never written to the audit log
+  (only its id and length) and refuses control, direction and zero-width characters.
+- **It does not wake an idle agent.** An agent waiting for you in Claude Code gets the note when it claims its next task;
+  to start it, type in its own session.
+- Updating from 1.3.1 adds one table (a backup is made first, named `.pre-v8`). Going back to 1.3.1 afterwards needs `waves restore`.
+
 ## 1.3.1
 
 **Send a message to a running task**

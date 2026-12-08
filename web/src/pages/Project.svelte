@@ -24,6 +24,7 @@
   import RowMenu from '../lib/RowMenu.svelte';
   import Btn from '../lib/Btn.svelte';
   import RetryTask from '../lib/RetryTask.svelte';
+  import PhaseNotes from '../lib/PhaseNotes.svelte';
   import { copyText } from '../lib/copy';
 
   const a = app();
@@ -118,6 +119,7 @@
             <div class="pb"><a class="tlink max-w-[65ch]" href={href(refLink(p, p.next_step.ref_type, p.next_step.ref_id))}>{visible(p.next_step.text)}</a></div>
           </Panel>
         {/if}
+        <PhaseNotes projectId={p.id} />
         <Panel title="Requirements" cls="quiet">
           <div class="pb stack">
             {#each p.requirements as r}

@@ -41,6 +41,7 @@ export type Settings = S['ContractSettings'];
 export type SessionEntry = S['ContractSessionEntry'];
 export type Pairing = S['ContractPairingResponse'];
 export type ExecutionMessage = S['ContractExecutionMessage'];
+export type ApprovalNote = S['ContractApprovalNote'];
 export type EventPayloads = S['ContractEventPayloads'];
 
 export type ExecutionState = ExecutionSummary['state'];

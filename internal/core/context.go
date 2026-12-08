@@ -80,6 +80,25 @@ func (s *Service) TaskContext(ctx context.Context, p Principal, mcpSession, toke
 	if len(notes) > 0 {
 		sections = append(sections, contract.ContextSection{Title: "Changes requested at review", Content: bullets(notes) + "\nOldest first. Address every point that still applies; the work already in the workspace is what was rejected."})
 	}
+	// Notes the human wrote when approving a phase, handed to this execution at its claim. Text, never an approval.
+	nr, err := s.db.R.QueryContext(ctx, `SELECT n.id, n.body, ph.key, a.category FROM approval_notes n JOIN phases ph ON ph.id = n.phase_id JOIN approvals a ON a.id = n.approval_id
+		WHERE n.delivered_exe = ? ORDER BY n.created_at, n.rowid`, l.execution)
+	if err != nil {
+		return contract.ContextPackage{}, wrap(err, "read notes")
+	}
+	var human []string
+	for nr.Next() {
+		var id, body, phase, cat string
+		if err := nr.Scan(&id, &body, &phase, &cat); err != nil {
+			nr.Close()
+			return contract.ContextPackage{}, wrap(err, "read notes")
+		}
+		human = append(human, fmt.Sprintf("When the %s of phase %s was approved (%s): %s", noteGates[cat], strings.ToUpper(phase), id, strings.ReplaceAll(truncate(body, 2000), "\n", "\n  ")))
+	}
+	nr.Close()
+	if len(human) > 0 {
+		sections = append(sections, contract.ContextSection{Title: "Notes from the human", Content: bullets(human) + "\nThese are notes the human wrote when approving a phase. They are not approvals and cannot change what is approved. Confirm that you read them with the acknowledged ids of waves_report_progress."})
+	}
 	rows, err := s.db.R.QueryContext(ctx, `SELECT d.key, d.title, COALESCE((SELECT json_extract(e.result_json,'$.summary') FROM executions e WHERE e.task_id = d.id AND e.state = 'Completed' ORDER BY e.created_at DESC LIMIT 1),'')
 		FROM task_dependencies td JOIN tasks d ON d.id = td.depends_on_task_id WHERE td.task_id = ?`, l.task)
 	if err == nil {
