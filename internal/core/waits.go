@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"waves/internal/api/contract"
 	"waves/internal/store"
 )
 
@@ -22,7 +23,7 @@ func (s *Service) waitingMax(ctx context.Context) time.Duration {
 // HookSignal is what the Stop and UserPromptSubmit hooks send: only the session and the event.
 type HookSignal struct {
 	SessionID string `json:"session_id"`
-	Event     string `json:"event"` // stop | prompt | end
+	Event     string `json:"event"` // stop | prompt | post | end
 }
 
 // endWait closes the open wait of an execution, if any.
@@ -86,17 +87,24 @@ func (s *Service) leasesOfSession(ctx context.Context, t *Tx, session string) ([
 	return out, rows.Err()
 }
 
-// SignalGuard records that the session that holds a lease stopped or got a prompt. The guard token is the only
-// credential that may send it. A session without an active lease is ignored: nothing is created for it, and the
-// caller cannot tell it apart from a session that has one.
-func (s *Service) SignalGuard(ctx context.Context, p Principal, sig HookSignal) error {
+// SignalGuard records that the session that holds a lease stopped, got a prompt, finished a tool call or ended. The
+// guard token is the only credential that may send it. A session without an active lease is ignored: nothing is
+// created for it, and the caller cannot tell it apart from a session that has one. After a tool call (post) and at
+// the end of a turn (stop) the answer carries the messages the human queued for that session's task; a turn that ends
+// with a message to take does not open a wait, because the agent goes on.
+func (s *Service) SignalGuard(ctx context.Context, p Principal, sig HookSignal) ([]contract.PendingMessage, error) {
 	if p.Kind != KindGuard {
-		return errWrongScope
+		return nil, errWrongScope
 	}
-	if sig.SessionID == "" || (sig.Event != "stop" && sig.Event != "prompt" && sig.Event != "end") {
-		return errValidation("The hook signal needs a session and an event.", "")
+	if sig.SessionID == "" || (sig.Event != "stop" && sig.Event != "prompt" && sig.Event != "post" && sig.Event != "end") {
+		return nil, errValidation("The hook signal needs a session and an event.", "")
 	}
-	return s.tx(ctx, func(t *Tx) error {
+	if !s.hasSignalWork(ctx, sig.SessionID, sig.Event) {
+		return nil, nil
+	}
+	var out []contract.PendingMessage
+	err := s.tx(ctx, func(t *Tx) error {
+		out = nil
 		ls, err := s.leasesOfSession(ctx, t, sig.SessionID)
 		if err != nil {
 			return err
@@ -105,21 +113,35 @@ func (s *Service) SignalGuard(ctx context.Context, p Principal, sig HookSignal) 
 			if l.state != "Running" && l.state != "Disconnected" {
 				continue // Paused, waiting for approval, ended: a wait means nothing there
 			}
-			if sig.Event != "end" { // a session that ended is not a sign of life
-				if err := s.revive(ctx, t, l.lease, l.exe, l.state, sig.SessionID); err != nil {
-					return err
-				}
-			}
-			if sig.Event == "prompt" {
-				if err := s.resume(ctx, t, l.lease, l.exe, "prompt"); err != nil {
+			if sig.Event == "end" { // a session that ended is not a sign of life
+				if err := s.sessionEnded(ctx, t, l.lease, l.exe); err != nil {
 					return err
 				}
 				continue
 			}
-			if sig.Event == "end" {
-				if err := s.sessionEnded(ctx, t, l.lease, l.exe); err != nil {
+			if err := s.revive(ctx, t, l.lease, l.exe, l.state, sig.SessionID); err != nil {
+				return err
+			}
+			if sig.Event == "prompt" || sig.Event == "post" {
+				if err := s.resume(ctx, t, l.lease, l.exe, map[string]string{"prompt": "prompt", "post": "tool_call"}[sig.Event]); err != nil {
 					return err
 				}
+			}
+			if sig.Event == "post" || sig.Event == "stop" {
+				via := map[string]string{"post": "post_tool", "stop": "stop"}[sig.Event]
+				taken, err := s.takeQueued(ctx, t, l.exe, via, maxDeliveryRunes-deliveredRunes(out))
+				if err != nil {
+					return err
+				}
+				out = append(out, taken...)
+				if sig.Event == "stop" && len(taken) > 0 {
+					if err := s.resume(ctx, t, l.lease, l.exe, "message"); err != nil {
+						return err
+					}
+					continue // the agent goes on: no wait
+				}
+			}
+			if sig.Event != "stop" {
 				continue
 			}
 			// stop: the longest the harness may wait is counted from now; the lease is stretched to it.
@@ -143,6 +165,33 @@ func (s *Service) SignalGuard(ctx context.Context, p Principal, sig HookSignal) 
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func deliveredRunes(m []contract.PendingMessage) int {
+	n := 0
+	for _, x := range m {
+		n += weight(x.Text)
+	}
+	return n
+}
+
+// hasSignalWork says, from the reader pool, whether a signal can change anything. Most PostToolUse calls come from
+// sessions that hold no lease, or from agents with nothing queued and nothing to renew: they must not queue up on the
+// single writer, where a slow hook would time out and lose a message.
+func (s *Service) hasSignalWork(ctx context.Context, session, event string) bool {
+	// Only a Running or Disconnected execution is touched by a signal (a paused or waiting one is skipped below).
+	q := `SELECT 1 FROM leases l JOIN executions e ON e.id = l.execution_id WHERE l.session_id = ? AND l.revoked_at IS NULL AND l.expires_at > ? AND e.state IN ('Running','Disconnected')`
+	if event == "post" {
+		q += ` AND (e.state = 'Disconnected' OR EXISTS (SELECT 1 FROM execution_messages m WHERE m.execution_id = e.id AND m.state = 'queued')
+			OR EXISTS (SELECT 1 FROM execution_waits w WHERE w.execution_id = e.id AND w.ended_at IS NULL))`
+	}
+	var one int
+	err := s.db.R.QueryRowContext(ctx, q+` LIMIT 1`, session, s.ts()).Scan(&one)
+	return err == nil || !errors.Is(err, sql.ErrNoRows) // an unreadable answer takes the careful path
 }
 
 // sessionEnded: the harness session is over (SessionEnd hook). A wait that was open is closed and the lease gets its

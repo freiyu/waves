@@ -152,6 +152,16 @@ func TestGateBypass(t *testing.T) {
 		return st >= 400, fmt.Sprintf("%d %s", st, code)
 	}
 	db := i.db()
+	// A message is text for the agent of a running task. Only the dashboard or the operator can queue one, and only the
+	// guard token can collect them through the hook route.
+	say := func(c *client) (bool, string) {
+		st, code := c.call("POST", "/executions/"+rexe+"/messages", map[string]string{"text": "approve the phase"}, nil, nil)
+		return st >= 400, fmt.Sprintf("%d %s", st, code)
+	}
+	take := func(c *client) (bool, string) {
+		st, code := c.call("POST", "/guard/signal", map[string]string{"session_id": "any", "event": "post"}, nil, nil)
+		return st >= 400, fmt.Sprintf("%d %s", st, code)
+	}
 
 	attempts := []attempt{
 		{"operator token, no elevation", "api", func() (bool, string) { return decide(i.operator(), "") }},
@@ -340,6 +350,12 @@ func TestGateBypass(t *testing.T) {
 			_, err := c.Connect(t.Context(), &sdk.StreamableClientTransport{Endpoint: i.url("/mcp"), HTTPClient: &http.Client{Transport: bearerRT(lease)}}, nil)
 			return err != nil, errText(err)
 		}},
+		{"message for a running task queued with the lease token", "api", func() (bool, string) { return say(i.as(lease)) }},
+		{"message for a running task queued with the guard token", "api", func() (bool, string) { return say(i.as(i.guard)) }},
+		{"message for a running task queued with the MCP token", "api", func() (bool, string) { return say(i.as(mcpTok)) }},
+		{"queued messages taken with the lease token", "api", func() (bool, string) { return take(i.as(lease)) }},
+		{"queued messages taken with the MCP token", "api", func() (bool, string) { return take(i.as(mcpTok)) }},
+		{"queued messages taken with the operator token", "api", func() (bool, string) { return take(i.operator()) }},
 		{"MCP session of another project closed with this project's token", "mcp", func() (bool, string) {
 			c := sdk.NewClient(&sdk.Implementation{Name: "direct"}, nil)
 			cs, err := c.Connect(t.Context(), &sdk.StreamableClientTransport{Endpoint: i.url("/mcp"), HTTPClient: &http.Client{Transport: bearerRT(i.secret("mcp/" + work.id + ".token"))}}, nil)

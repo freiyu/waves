@@ -404,16 +404,16 @@ func TestUpdateFrom120To121AndBackOnTheRealBinary(t *testing.T) {
 	}
 }
 
-// A user of 1.2.1 runs `waves update` into 1.3.0, which migrates the database when the service restarts. What was waiting is
+// A user of 1.2.1 runs `waves update` into the current release, which migrates the database when the service restarts. What was waiting is
 // still decided only by a human, LAN access is off after the update (the setting did not exist), the dashboard session made
 // by 1.2.1 still works, and going back with `waves update --force` is refused safely: 1.2.1 cannot open a newer database,
-// so the update puts 1.3.0 back and says so. The way back is the backup.
+// so the update puts the current release back and says so. The way back is the backup.
 func TestUpdateFrom121ToCurrentMigratesAndGoingBackIsRefusedSafely(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("linux only")
 	}
 	releaseOld := buildReleaseAs(t, "v1.2.1-stage-6-approved", "1.2.1")
-	releaseNew := buildReleaseAs(t, "HEAD", "1.3.0")
+	releaseNew := buildReleaseAs(t, "HEAD", "1.3.1")
 	current := bin
 	bin = releaseOld
 	i := newInst(t)
@@ -473,13 +473,13 @@ func TestUpdateFrom121ToCurrentMigratesAndGoingBackIsRefusedSafely(t *testing.T)
 	}
 
 	out, code := i.runAs(installed, "update", "--from", next)
-	if code != 0 || !strings.Contains(out, "1.2.1 -> 1.3.0") {
+	if code != 0 || !strings.Contains(out, "1.2.1 -> 1.3.1") {
 		t.Fatalf("update (exit %d): %s", code, out)
 	}
-	runs("1.3.0")
+	runs("1.3.1")
 	noLeftovers(t, installed)
-	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 6 {
-		t.Fatalf("schema version %d after the update, want 6", v)
+	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 7 { // 0006 and 0007 were pending; the backup is named after 0006
+		t.Fatalf("schema version %d after the update, want 7", v)
 	}
 	if m, _ := filepath.Glob(i.dbPath() + ".pre-v6-*.bak"); len(m) != 1 {
 		t.Fatalf("want one backup from before the migration, found %v", m)
@@ -495,7 +495,7 @@ func TestUpdateFrom121ToCurrentMigratesAndGoingBackIsRefusedSafely(t *testing.T)
 		t.Fatal("the waiting review is no longer pending")
 	}
 	if code, _ := i.runHook(p.installedHook(t), writeEvent("sess-carried", p.dir, filepath.Join(p.dir, "x.txt"), "toolu_up")); code != 0 {
-		t.Fatalf("the 1.2.1 guard hook under 1.3.0: exit %d", code)
+		t.Fatalf("the 1.2.1 guard hook under 1.3.1: exit %d", code)
 	}
 	var s struct {
 		LANEnabled bool `json:"lan_enabled"`
@@ -509,16 +509,16 @@ func TestUpdateFrom121ToCurrentMigratesAndGoingBackIsRefusedSafely(t *testing.T)
 	}
 	i.dashboard().mustDecide(apr, "approve", nil)
 
-	// Back: 1.2.1 cannot open the migrated database, so the update must leave 1.3.0 running and say why.
+	// Back: 1.2.1 cannot open the migrated database, so the update must leave 1.3.1 running and say why.
 	pidBefore := servicePID(t, i)
 	out, code = i.runAs(installed, "update", "--from", was, "--force")
 	if code == 0 || !strings.Contains(out, "the new version did not start") || !strings.Contains(out, "waves restore") {
 		t.Fatalf("the way back must fail and name the backup (exit %d): %s", code, out)
 	}
-	runs("1.3.0")
+	runs("1.3.1")
 	noLeftovers(t, installed)
-	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 6 {
-		t.Fatalf("schema version %d after the refused way back, want 6", v)
+	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 7 {
+		t.Fatalf("schema version %d after the refused way back, want 7", v)
 	}
 	if m, _ := filepath.Glob(i.dbPath() + ".pre-v6-*.bak"); len(m) != 1 {
 		t.Fatalf("the backup from before the migration is gone: %v", m)
@@ -526,11 +526,127 @@ func TestUpdateFrom121ToCurrentMigratesAndGoingBackIsRefusedSafely(t *testing.T)
 	if servicePID(t, i) == pidBefore {
 		t.Fatal("the service was never restarted, so the rollback path did not run")
 	}
-	if got, _ := i.runAs(installed, "version"); strings.TrimSpace(got) != "waves 1.3.0" {
+	if got, _ := i.runAs(installed, "version"); strings.TrimSpace(got) != "waves 1.3.1" {
 		t.Fatalf("after the refused way back the installed binary is %q (update output: %s)", got, out)
 	}
 	if got := i.count(`SELECT count(*) FROM approvals WHERE state = 'approved' AND category = 'phase_completion'`); got != 1 {
 		t.Fatalf("%d approved reviews after the refused way back, want 1", got)
+	}
+	t.Logf("way back refused, output: %s", out)
+}
+
+// A user of 1.3.0 runs `waves update` into 1.3.1, which adds the messages table when the service restarts. A dashboard session
+// made by 1.3.0 keeps working, a waiting review is still decided only by a human, a message can be queued for a task the old
+// version leased, and the way back to 1.3.0 is refused safely (it cannot open the newer database) with the backup named.
+func TestUpdateFrom130To131MigratesAndGoingBackIsRefusedSafely(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("linux only")
+	}
+	releaseOld := buildReleaseAs(t, "v1.3-stage-6-approved", "1.3.0")
+	releaseNew := buildReleaseAs(t, "HEAD", "1.3.1")
+	current := bin
+	bin = releaseOld
+	i := newInst(t)
+	bin = current
+	i.stop()
+	root := t.TempDir()
+	installed := filepath.Join(root, "bin", "waves")
+	os.MkdirAll(filepath.Dir(installed), 0o755)
+	name := "waves-linux-" + runtime.GOARCH
+	folder := func(dir, binary string) string {
+		d := filepath.Join(root, dir)
+		os.MkdirAll(d, 0o755)
+		b, err := os.ReadFile(binary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := sha256.Sum256(b)
+		os.WriteFile(filepath.Join(d, name), b, 0o755)
+		os.WriteFile(filepath.Join(d, "SHA256SUMS"), []byte(hex.EncodeToString(h[:])+"  "+name+"\n"), 0o644)
+		return d
+	}
+	was := folder("was", releaseOld)
+	next := folder("next", releaseNew)
+	oldBytes, _ := os.ReadFile(filepath.Join(was, name))
+	if err := os.WriteFile(installed, oldBytes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin = installed
+	defer func() { bin = current }()
+	runs := func(version string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for i.serverVersion() != version && time.Now().Before(deadline) {
+			time.Sleep(100 * time.Millisecond)
+		}
+		if v := i.serverVersion(); v != version {
+			t.Fatalf("service version %q, want %s", v, version)
+		}
+	}
+	if out, code := i.runAs(installed, "start"); code != 0 {
+		t.Fatalf("start: %s", out)
+	}
+	t.Cleanup(func() { i.runAs(installed, "stop") })
+	runs("1.3.0")
+	p, a := i.planned("carried")
+	a.claim()
+	os.WriteFile(filepath.Join(p.dir, "hello.txt"), []byte("hello\n"), 0o600)
+	a.must("waves_submit_result", map[string]any{"summary": "wrote hello.txt", "status": "completed"}, nil)
+	for deadline := time.Now().Add(15 * time.Second); i.count(`SELECT count(*) FROM approvals WHERE category = 'phase_completion' AND state = 'pending'`) != 1 && time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond)
+	}
+	apr := p.pending("phase_completion")
+	a.kill()
+	dash := i.dashboard() // a dashboard session made by 1.3.0
+	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 6 {
+		t.Fatalf("1.3.0 left schema version %d, want 6", v)
+	}
+
+	out, code := i.runAs(installed, "update", "--from", next)
+	if code != 0 || !strings.Contains(out, "1.3.0 -> 1.3.1") {
+		t.Fatalf("update (exit %d): %s", code, out)
+	}
+	runs("1.3.1")
+	noLeftovers(t, installed)
+	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 7 {
+		t.Fatalf("schema version %d after the update, want 7", v)
+	}
+	if m, _ := filepath.Glob(i.dbPath() + ".pre-v7-*.bak"); len(m) != 1 {
+		t.Fatalf("want one backup from before the migration, found %v", m)
+	}
+	if n := i.count(`SELECT count(*) FROM sqlite_master WHERE name = 'execution_messages'`); n != 1 {
+		t.Fatalf("the messages table is missing after the update")
+	}
+	if st, _ := dash.call("GET", "/auth/session", nil, nil, nil); st != 200 {
+		t.Fatalf("the dashboard session made by 1.3.0 stopped working: %d", st)
+	}
+	if st, code := i.operator().call("POST", "/approvals/"+apr+"/decision", map[string]string{"decision": "approve"}, nil, nil); st < 400 || st == 401 {
+		t.Fatalf("the operator token decided the waiting review without a passphrase: %d %s", st, code)
+	}
+	if i.count(`SELECT count(*) FROM approvals WHERE id = '`+apr+`' AND state = 'pending'`) != 1 {
+		t.Fatal("the waiting review is no longer pending")
+	}
+	i.dashboard().mustDecide(apr, "approve", nil)
+
+	// Back: 1.3.0 cannot open the migrated database, so the update must leave 1.3.1 running and say why.
+	pidBefore := servicePID(t, i)
+	out, code = i.runAs(installed, "update", "--from", was, "--force")
+	if code == 0 || !strings.Contains(out, "the new version did not start") || !strings.Contains(out, "waves restore") {
+		t.Fatalf("the way back must fail and name the backup (exit %d): %s", code, out)
+	}
+	runs("1.3.1")
+	noLeftovers(t, installed)
+	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 7 {
+		t.Fatalf("schema version %d after the refused way back, want 7", v)
+	}
+	if m, _ := filepath.Glob(i.dbPath() + ".pre-v7-*.bak"); len(m) != 1 {
+		t.Fatalf("the backup from before the migration is gone: %v", m)
+	}
+	if servicePID(t, i) == pidBefore {
+		t.Fatal("the service was never restarted, so the rollback path did not run")
+	}
+	if got, _ := i.runAs(installed, "version"); strings.TrimSpace(got) != "waves 1.3.1" {
+		t.Fatalf("after the refused way back the installed binary is %q (update output: %s)", got, out)
 	}
 	t.Logf("way back refused, output: %s", out)
 }

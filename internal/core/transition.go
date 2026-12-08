@@ -141,6 +141,11 @@ func (s *Service) transition(ctx context.Context, t *Tx, entity, id, to string, 
 		if to == "Completed" || to == "Failed" || to == "Cancelled" {
 			q, args = q+`, ended_at = ?`, append(args, now)
 		}
+		if to == "Completed" || to == "Failed" || to == "Cancelled" || to == "Interrupted" {
+			if err := expireMessages(ctx, t, id); err != nil {
+				return "", err
+			}
+		}
 		// Any move away from Running ends a wait: it was only ever a note on a running execution.
 		if to != "Running" {
 			if _, err := endWait(ctx, t, now, id, "state_changed"); err != nil {
@@ -170,6 +175,8 @@ func (s *Service) transition(ctx context.Context, t *Tx, entity, id, to string, 
 		t.publish("phase.changed", map[string]string{"phase_id": id, "project_id": ctxInfo.project, "from": snake(from), "to": snake(to)})
 	case "task":
 		t.publish("task.changed", map[string]string{"task_id": id, "phase_id": ctxInfo.phase, "from": snake(from), "to": snake(to)})
+		// A failed execution stays on the attention list only while its task is Blocked, so a task move can change the list.
+		t.publish("attention.changed", func() any { return map[string]int{"count": s.AttentionCount(ctx)} })
 	case "execution":
 		t.publish("execution.changed", map[string]string{"execution_id": id, "task_id": ctxInfo.task, "project_id": ctxInfo.project, "from": snake(from), "to": snake(to)})
 		t.publish("attention.changed", func() any { return map[string]int{"count": s.AttentionCount(ctx)} })

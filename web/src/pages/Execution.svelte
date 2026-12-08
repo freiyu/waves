@@ -13,13 +13,16 @@
   import Tabs from '../lib/Tabs.svelte';
   import View from '../lib/View.svelte';
   import Confirm from '../lib/Confirm.svelte';
+  import RetryTask from '../lib/RetryTask.svelte';
   import LogView from '../lib/LogView.svelte';
+  import Messages from '../lib/Messages.svelte';
 
   const a = app();
   const id = $derived(route.params.id!);
   const res = resource(() => a.api.execution(route.params.id!), ['execution.changed']);
   let tab = $state('log');
   let interrupting = $state(false);
+  let retrying = $state(false);
   $effect(() => {
     void id;
     tab = 'log'; // another execution opens on its log
@@ -37,7 +40,7 @@
       {#snippet above()}<Badge state={e.state} /><span class="mono muted">{e.id}</span><CopyId value={e.id} />{/snippet}
       {#snippet right()}
         {#if INTERRUPTIBLE.includes(e.state)}<Btn kind="dng" onclick={() => (interrupting = true)}>Interrupt</Btn>{/if}
-        {#if e.state === 'disconnected' || e.state === 'interrupted'}<Btn kind="pri" href={href(`/executions/${e.id}/recovery`)}>Open recovery</Btn>{/if}
+        {#if e.state === 'disconnected' || e.state === 'interrupted'}<Btn kind="warn" label="Retry {e.task_title}" onclick={() => (retrying = true)}>Retry</Btn><Btn kind="pri" href={href(`/executions/${e.id}/recovery`)}>Open recovery</Btn>{/if}
       {/snippet}
     </PageHead>
     {#if e.state === 'queued' && e.queued_reason}<Note kind="neu"><b>Queued.</b> {e.queued_reason}</Note>{/if}
@@ -46,6 +49,7 @@
     {#if e.state === 'cancelled'}<Note kind="neu">This execution was cancelled. Its log and diff stay available.</Note>{/if}
     <div class="cols">
       <div class="stack">
+        {#key e.id}<Messages {e} />{/key}
         <Tabs label="Execution details" bind:active={tab} tabs={[{ id: 'log', label: 'Log' }, { id: 'diff', label: `Diff (${plural(e.diff_files, 'file')})` }, { id: 'context', label: 'Delivered context' }, { id: 'events', label: 'Events' }]}>
           {#snippet children(t)}
             <div class="pt-3">
@@ -102,6 +106,9 @@
         </Panel>
       </div>
     </div>
+    {#if retrying}
+      <RetryTask target={{ id: e.id, title: e.task_title, code: e.task_code }} oncancel={() => (retrying = false)} ondone={() => { retrying = false; void res.reload(); }} />
+    {/if}
     {#if interrupting}
       <Confirm title="Interrupt {e.task_code}?" confirm="Interrupt" kind="dng" oncancel={() => (interrupting = false)} onconfirm={async () => { await a.api.interrupt(e.id); interrupting = false; toast.success('Interrupt sent'); await res.reload(); }}>
         <div>{e.task_title} ({e.id}).</div>

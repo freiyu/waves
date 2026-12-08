@@ -16,6 +16,7 @@
   import { ago, plural, capital } from '../lib/format';
   import StatusDot from '../lib/StatusDot.svelte';
   import ReleaseLease from '../lib/ReleaseLease.svelte';
+  import RetryTask from '../lib/RetryTask.svelte';
   import { visible } from '../lib/text';
   import { label } from '../lib/status';
   import type { PhaseRef, ProjectDetail, TaskSummary } from '../api/models';
@@ -564,6 +565,12 @@
   const aprNow = $derived(apr.data && rev && apr.data.id === rev.approval_id ? apr.data : null);
   let deciding = $state<null | { id: string; mode: 'approve' | 'reject' }>(null);
   let releasing = $state<null | { id: string; title: string; code: string }>(null);
+  let retrying = $state<null | { id: string; title: string; code: string; task?: boolean }>(null);
+  // A blocked task whose execution is still open is decided on that execution; otherwise the task itself goes back to Ready.
+  const retryOf = (t: { id: string; title: string; code: string; execution_id?: string }) => {
+    const e = execs.data?.items.find((x) => x.id === t.execution_id);
+    return e && ['interrupted', 'disconnected'].includes(e.state) ? { id: e.id, title: t.title, code: t.code } : { id: t.id, title: t.title, code: t.code, task: true };
+  };
   const waits = $derived(waitingOf(execs.data?.items ?? []));
   const isWaiting = (t: TaskSummary) => !!t.execution_id && waits.has(t.execution_id);
   const taskWord = (t: TaskSummary) => (isWaiting(t) ? 'Waiting' : t.state === 'in_progress' ? 'Running' : t.state === 'done' ? 'Done' : label(t.state));
@@ -740,6 +747,9 @@
             {#if isWaiting(task)}
               <div class="callout waiting"><p>This task has waited {waitedFor(waits.get(task.execution_id!)!)}. Claude Code asks for you in its own session. It keeps its task and lock until you release it.</p></div>
             {/if}
+            {#if task.state === 'blocked'}
+              <Btn kind="warn" label="Retry {task.title}" onclick={() => (retrying = retryOf(task))}>Retry task</Btn>
+            {/if}
             {#if task.execution_id}
               <div class="flex flex-wrap gap-2.5">
                 {#if isWaiting(task)}<Btn kind="info" class="flex-1" label="Release {task.title}" onclick={() => (releasing = { id: task.execution_id!, title: task.title, code: task.code })}>Release task</Btn>{/if}
@@ -819,4 +829,7 @@
 {/if}
 {#if releasing}
   <ReleaseLease target={releasing} oncancel={() => (releasing = null)} ondone={() => { releasing = null; void execs.reload(); void details.reload(); }} />
+{/if}
+{#if retrying}
+  <RetryTask target={retrying} oncancel={() => (retrying = null)} ondone={() => { retrying = null; void execs.reload(); void details.reload(); }} />
 {/if}

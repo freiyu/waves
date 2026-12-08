@@ -76,8 +76,8 @@ func TestUpgradeFrom100(t *testing.T) {
 		t.Fatal(err)
 	}
 	i.start()                                                               // the new binary on the old database
-	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 6 { // 0005 (1.0.1) and 0006 (1.3)
-		t.Fatalf("after the upgrade the schema version is %d, want 6", v)
+	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 7 { // 0005 (1.0.1), 0006 (1.3.0) and 0007 (1.3.1, messages)
+		t.Fatalf("after the upgrade the schema version is %d, want 7", v)
 	}
 	if m, _ := filepath.Glob(i.dbPath() + ".pre-v5-*.bak"); len(m) != 1 { // named after the first migration that was pending: 0005
 		t.Fatalf("backups before the migration: %v", m)
@@ -285,9 +285,9 @@ func TestUpgradeFrom121AndBackIsABackup(t *testing.T) {
 	if err := os.Rename(old+".new", old); err != nil {
 		t.Fatal(err)
 	}
-	i.start() // 1.3 on the 1.2.1 database
-	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 6 {
-		t.Fatalf("schema version %d after the upgrade, want 6", v)
+	i.start()                                                               // 1.3 on the 1.2.1 database
+	if v := i.count(`SELECT max(version) FROM schema_migrations`); v != 7 { // 0006 and 0007 were pending; the backup is named after 0006
+		t.Fatalf("schema version %d after the upgrade, want 7", v)
 	}
 	backups, _ := filepath.Glob(i.dbPath() + ".pre-v6-*.bak")
 	if len(backups) != 1 {

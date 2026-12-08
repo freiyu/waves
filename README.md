@@ -156,6 +156,7 @@ says what Waves enforces and what it does not.
 | `waves status` | what needs you now |
 | `waves task list` | tasks of the active project |
 | `waves execution list` / `waves execution logs <id> -f` | running and past agent work |
+| `waves execution say <id> "<text>"` | queue a message for a running task (the dashboard has a box for it on the execution page). It is text, never an approval; the agent gets it after its next tool call or stop |
 | `waves approval list` | approvals waiting for you |
 | `waves guard enforce` | deny Claude Code's file-editing tools (Write, Edit, MultiEdit, NotebookEdit) without a lease, outside the task's workspace, or on protected files. The default policy `audit` only records. **Shell commands are not inspected while a task is leased.** Sessions Waves never saw are allowed unless the project's unmanaged-sessions setting is `deny`. Changing the policy asks for your passphrase |
 | `waves update` | replace the binary with the newest release (`--version X` for a specific one, `--from <folder>` for files you downloaded). Refuses while executions are running, and an older release, unless you pass `--force` |
@@ -168,8 +169,8 @@ says what Waves enforces and what it does not.
   Executions page lists interrupted, failed and waiting executions, each with its actions. An execution that shows
   **Waiting for instruction** is a Claude Code session that stopped and waits for your answer in its own terminal.
 - If an agent disconnects or Waves crashes, **nothing is rerun automatically**. On the Executions page press
-  **Retry**, or **Resolve** to choose: Retry the task, Accept partial result, or Mark failed.
-  From a terminal: `waves execution cancel <id>`, then `waves task retry <task id> "<reason>"`.
+  **Retry**, or **Resolve** to choose: Retry the task, Accept partial result, or Mark failed. A blocked task also has **Retry**
+  on its project card and in the Graph. From a terminal: `waves execution cancel <id>`, then `waves task retry <task id> "<reason>"`.
 - Forgot the passphrase: stop the service and run `waves auth passphrase --reset` in a terminal.
 
 ## What Waves guarantees, and what it does not
@@ -178,6 +179,7 @@ says what Waves enforces and what it does not.
   last task of a phase is Done, on what the agent just wrote. Read them when you approve the workflow.
 - **A connected session has no time limit.** A Claude Code session that stays connected keeps its task, its workspace lock
   and its slot, even if it hangs, until you **Release** it.
+- **A message is not an approval.** Text you queue for a running agent reaches it through hooks, and an agent cannot prove who wrote it. Phase gates still ask for your passphrase every time.
 - **Partial work needs no passphrase.** Accepting a partial result after an interruption needs only the operator token. The
   task becomes Done and the phase review marks it; completing the phase still needs your passphrase.
 - Phase approval is enforced by the Waves service: agents, the MCP server and the operator token cannot

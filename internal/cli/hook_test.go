@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,7 +97,7 @@ func TestHookExitCodes(t *testing.T) {
 	}
 }
 
-// The Stop and UserPromptSubmit hooks only report. Whatever happens they exit 0 and print nothing, so they can never
+// The signal hooks only report when Waves has no message for the task: whatever happens they exit 0 and print nothing, so they can never
 // hold up or block Claude Code.
 func TestSignalHookNeverBlocksAndOnlyReports(t *testing.T) {
 	var got struct {
@@ -145,5 +146,54 @@ func TestSignalHookNeverBlocksAndOnlyReports(t *testing.T) {
 	os.Remove(e4.Dirs.GuardToken())
 	if err := e4.hook(context.Background(), []string{"--signal", "stop"}); err != nil {
 		t.Fatalf("no token: %v", err)
+	}
+}
+
+// A queued message is the one thing a signal hook prints: as added context after a tool call, as the reason the turn
+// goes on at the end of a turn. Everything else stays silent, and the exit is always 0.
+func TestSignalHookPrintsAQueuedMessage(t *testing.T) {
+	reply := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"messages":[{"id":"msg_a","text":"use the \"v2\" endpoint"},{"id":"msg_b","text":"second"}]}`))
+	}
+	for _, c := range []struct{ event, key string }{{"post", "hookSpecificOutput"}, {"stop", "decision"}} {
+		e, stop := hookEnv(t, reply)
+		if err := e.hook(context.Background(), []string{"--signal", c.event}); err != nil {
+			t.Fatalf("%s: %v", c.event, err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(e.Out.(*bytes.Buffer).Bytes(), &got); err != nil || got[c.key] == nil {
+			t.Fatalf("%s printed %q: %v", c.event, e.Out.(*bytes.Buffer).String(), err)
+		}
+		text := e.Out.(*bytes.Buffer).String()
+		for _, want := range []string{"msg_a", `use the \"v2\" endpoint`, "msg_b", "not an approval"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s output lacks %q: %s", c.event, want, text)
+			}
+		}
+		if c.event == "post" && !strings.Contains(text, `"hookEventName":"PostToolUse"`) {
+			t.Errorf("post output names no event: %s", text)
+		}
+		if c.event == "stop" && !strings.Contains(text, `"decision":"block"`) {
+			t.Errorf("stop output does not keep the turn going: %s", text)
+		}
+		stop()
+	}
+	// The prompt and end events never print, even if the service answers with messages.
+	for _, event := range []string{"prompt", "end"} {
+		e, stop := hookEnv(t, reply)
+		e.hook(context.Background(), []string{"--signal", event})
+		if e.Out.(*bytes.Buffer).Len() != 0 {
+			t.Errorf("%s printed %q", event, e.Out.(*bytes.Buffer).String())
+		}
+		stop()
+	}
+	// A garbled or empty answer prints nothing and still exits 0.
+	for _, body := range []string{"garbage", `{"messages":[]}`, ""} {
+		e, stop := hookEnv(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
+		if err := e.hook(context.Background(), []string{"--signal", "stop"}); err != nil || e.Out.(*bytes.Buffer).Len() != 0 {
+			t.Errorf("answer %q: %v printed %q", body, err, e.Out.(*bytes.Buffer).String())
+		}
+		stop()
 	}
 }

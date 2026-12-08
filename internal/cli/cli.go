@@ -34,7 +34,7 @@ Work:
   plan request           create a planning request for the agent
   workflow show
   task list | retry <id> "<reason>" | reopen <id> "<reason>"
-  execution list | logs <id> [-f] | cancel <id>
+  execution list | logs <id> [-f] | cancel <id> | say <id> "<text>"
   approval list | review <id>
   agent list | connect claude-code | disconnect | status
   guard status | off | audit | enforce

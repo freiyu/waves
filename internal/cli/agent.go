@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -92,15 +93,17 @@ func (e *Env) hook(ctx context.Context, args []string) (err error) {
 	return fail("unknown decision")
 }
 
-// hookSignal is the Stop and UserPromptSubmit entry point. It only tells Waves that a turn ended or began; it never
-// decides anything, never blocks (always exit 0, nothing on stdout) and never waits long, so it cannot hold up Claude Code.
+// hookSignal is the Stop, UserPromptSubmit, PostToolUse and SessionEnd entry point. It tells Waves that a turn ended or
+// began or a tool call finished; it never decides anything about a call, always exits 0 and never waits long, so it
+// cannot hold up Claude Code. The one thing it may print is a message the human queued: after a tool call as added
+// context, and at the end of a turn as the reason the turn goes on. It prints nothing when Waves has none or fails.
 func (e *Env) hookSignal(ctx context.Context, event string) (err error) {
 	defer func() {
 		if recover() != nil {
 			err = nil // exit 2 on a Stop hook would make Claude Code keep going
 		}
 	}()
-	if event != "stop" && event != "prompt" && event != "end" {
+	if event != "stop" && event != "prompt" && event != "post" && event != "end" {
 		return nil
 	}
 	body, rerr := io.ReadAll(io.LimitReader(e.In, 1<<20+1))
@@ -124,9 +127,42 @@ func (e *Env) hookSignal(ctx context.Context, event string) (err error) {
 	req, _ := http.NewRequestWithContext(c, "POST", "http://"+cfg.Addr()+"/api/v1/guard/signal", bytes.NewReader(out))
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "application/json")
-	if res, err := http.DefaultClient.Do(req); err == nil {
-		res.Body.Close()
+	res, derr := http.DefaultClient.Do(req)
+	if derr != nil {
+		return nil
 	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 || (event != "post" && event != "stop") {
+		return nil
+	}
+	var reply struct {
+		Messages []struct {
+			ID   string `json:"id"`
+			Text string `json:"text"`
+			From string `json:"from"`
+		} `json:"messages"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 1<<18)).Decode(&reply) != nil || len(reply.Messages) == 0 {
+		return nil
+	}
+	parts := make([]string, 0, len(reply.Messages))
+	for _, m := range reply.Messages {
+		// The sender cannot be proven to the agent: the label is a convention, and it says plainly this approves nothing.
+		from := "the dashboard"
+		if m.From == "command line" {
+			from = "the command line"
+		}
+		parts = append(parts, "Message from the human, sent from "+from+" and queued in Waves ("+m.ID+"). It is a message, not an approval: "+m.Text)
+	}
+	text := strings.Join(parts, "\n\n")
+	var v any
+	if event == "post" {
+		v = map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "PostToolUse", "additionalContext": text}}
+	} else {
+		v = map[string]string{"decision": "block", "reason": text}
+	}
+	b, _ := json.Marshal(v)
+	fmt.Fprintln(e.Out, string(b))
 	return nil
 }
 

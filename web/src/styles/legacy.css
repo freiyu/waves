@@ -74,7 +74,7 @@ a { color: var(--link); text-underline-offset: 2px; }
 .top:has(.tcrumb) { flex-wrap: wrap; padding-block: 8px; }
 .crumbrow:not(:has(.tcrumb, .tacts)) { display: none; }
 .crumbrow .tcrumb { margin-right: auto; }
-.crumbrow .tacts { min-width: 0; max-width: 100%; }
+.crumbrow .tacts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 /* The Graph draws its own bar (see the shell for when the top row returns); on narrow screens the row always shows. */
 @media (min-width: 861px) { .top.bare { display: none; } .top.bare + .page .gfull { height: 100vh; border-top: 0; } }
 .search { height: 44px; width: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border-strong); border-radius: 12px; background: transparent; color: var(--text-muted); font: inherit; cursor: pointer; transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast-out) var(--ease-out); }
@@ -110,7 +110,7 @@ a { color: var(--link); text-underline-offset: 2px; }
 .panel.decide { padding: 8px 0; }
 .panel.decide > .ph h3 { font-size: 20px; line-height: 28px; font-weight: 800; }
 .panel.decide > div > .pb { padding: 12px 24px 16px; }
-.decide label.lbl { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 8px; }
+.decide label.lbl, .msgs label.lbl { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 8px; }
 .tmark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; }
 /* A finding: tinted card with a thin strip on its left edge. */
 .finding { background: var(--status-attention-soft); color: var(--status-attention); border-left: 3px solid var(--status-attention); border-radius: 14px; padding: 12px 16px; }
@@ -198,6 +198,13 @@ td:is([data-key="task"], [data-key="subject"], [data-key="title"], [data-key="ms
 .linkbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
 
+.msglist { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.msglist li { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); min-width: 0; }
+.msglist li[data-state='expired'] .msgtext { color: var(--text-muted); }
+.msgtext { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.sendrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+@media (pointer: coarse) { .keyhint { display: none; } }
+@media (max-width: 560px) { .sendrow button { flex: 1; } }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
 .cols > * { min-width: 0; }
 .count { font-size: 12px; line-height: 16px; padding: 1px 7px; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--text-muted); font-weight: 600; }
@@ -499,7 +506,7 @@ li.tl-row { border-top: 1px solid var(--divider); min-height: 72px; padding: 10p
 /* One size for every card: the title always takes two lines, the running bar has its place, the facts stay on one line. A
    title that is cut is shown whole on top of the card, which does not change. */
 .taskcards h3 { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; height: 44px; }
-.taskcards .barslot { height: 10px; display: flex; flex-direction: column; justify-content: center; }
+.taskcards .barslot { height: 44px; display: flex; flex-direction: column; justify-content: center; }
 .taskcards .ttl { position: relative; }
 .taskcards .full { position: absolute; z-index: 1; top: -7px; left: -11px; right: -11px; padding: 6px 10px; font-size: 15px; line-height: 22px; font-weight: 700; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity var(--dur-fast) var(--ease-out), visibility 0s linear var(--dur-fast); }
 .taskcards .ttl[data-cut]:is(:hover, :focus-visible, :has(:focus-visible)) .full { opacity: 1; visibility: visible; transition: opacity var(--dur-fast) var(--ease-out); }

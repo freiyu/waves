@@ -91,6 +91,22 @@ agent can still edit the file through the shell, and nothing alerts you until yo
 Waves hook entry and `disableAllHooks` in `.claude/settings.local.json`. It does not look at other hooks in that
 file, its `env` setting, other settings files, or `.mcp.json`. Changes to the two connection files also show in execution diffs, even if git ignores them.
 
+## Messages to a running task
+
+- Only the dashboard (a signed-in browser, also a phone) and the operator token can queue a message. Lease, guard and MCP
+  credentials cannot, and there is no MCP tool for it. A message has no connection to approvals: it is stored as text for the
+  agent, nothing in Waves reads it, and a phase, workflow or risky action still moves only with your passphrase.
+- Text goes through the same check as other agent text (no control, direction or zero-width characters), is shown with such
+  characters spelled out, and is limited in length and number. The audit log records every message sent (its id and length, never its text) and, up to 30 a
+  minute per execution, its delivery and confirmation; the message list on the execution page is the authoritative state.
+  Message text is stored as plain text in the database and its backups, like task text. "Confirmed by the agent" is the agent's
+  own claim: it proves nothing about who read the message or whether the model acted on it.
+- A signed-in browser does not ask for the passphrase again to send a message, as it does not to cancel or retry work. Anyone
+  who holds your open dashboard session (a phone left unlocked included) can therefore steer a running agent, which acts with
+  your permissions. Sign out browsers you no longer use under **Signed-in browsers** in Settings.
+- An agent cannot tell who wrote a message. The text names the dashboard or the command line, but the same process
+  that holds the operator token, or the guard token, can queue or take messages, so treat it as a hint, never as proof.
+
 ## Not defended
 
 **A process running as your user with unrestricted file or `ptrace` access can
@@ -114,6 +130,8 @@ Practical consequences:
 - Agents run with your permissions. If you need stronger isolation, run the agent under a separate OS account
   or in a container or VM, and keep Waves and its folders outside the agent's reach.
 - Waves does not defend against another local user with root, or against malware on your account.
+- The hook that carries a message prints what the service on the configured port answers. If Waves is stopped and another local account takes that port, it can put text into the agent's context; that is the same boundary as above.
+- The guard token (a file only your user can read) lets a process on your account read a queued message and mark it delivered, so the real agent never sees it. It does not let that process approve anything.
 
 ## Where secrets and data live
 

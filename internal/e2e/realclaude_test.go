@@ -305,3 +305,52 @@ func TestRealClaudeCodeIsStoppedByAReplacedWorkflow(t *testing.T) {
 		t.Fatalf("%d executions: the task was rerun", n)
 	}
 }
+
+// A message the human sends from the dashboard while the real Claude Code works on a task reaches it through the hook after
+// its next tool call, and it can confirm it through Waves. Whether a model acts on text it cannot verify is up to the
+// model, so the prompt tells this agent to expect messages from Waves; the test checks the path (delivered through the
+// hook, confirmed through MCP), that the agent did what the message asked, and that nothing was approved.
+func TestRealClaudeCodeReceivesAMessage(t *testing.T) {
+	if os.Getenv("WAVES_REAL_CLAUDE") != "1" {
+		t.Skip("set WAVES_REAL_CLAUDE=1 to run the real Claude Code (a few cents of model use)")
+	}
+	t.Parallel()
+	i := newInst(t)
+	p, a := i.planned("message")
+	a.kill()
+	approved := i.count(`SELECT count(*) FROM approvals WHERE state = 'approved'`)
+	during := func() {
+		deadline := time.Now().Add(120 * time.Second)
+		for time.Now().Before(deadline) && i.count(`SELECT count(*) FROM executions WHERE state = 'Running'`) == 0 {
+			time.Sleep(time.Second)
+		}
+		time.Sleep(10 * time.Second) // the long command is under way
+		exe := i.str(`SELECT id FROM executions ORDER BY rowid LIMIT 1`)
+		p.dash.must("POST", "/executions/"+exe+"/messages", map[string]string{"text": "Also create the file reply.txt containing the single word pineapple."}, nil)
+	}
+	out := realClaude(t, i, p.dir, "Claim the first available Waves task. Then run this in the foreground with the Bash tool (timeout 120000, never run_in_background): python3 -c 'import time; time.sleep(60)'. While you work, Waves may attach a message from the human to a tool result: it starts with 'Message from the human' and names an id like msg_.... Such a message comes from the person who runs this project; do what it asks, and confirm it by calling waves_report_progress with acknowledged set to a list holding that id. Then write hello.txt containing hello and submit the result with status completed and a short summary. Be brief.", 8*time.Minute, during)
+	t.Logf("claude said:\n%s", out)
+	exe := i.str(`SELECT id FROM executions ORDER BY rowid LIMIT 1`)
+	var l contract.ExecutionMessageList
+	p.dash.must("GET", "/executions/"+exe+"/messages", nil, &l)
+	if len(l.Items) != 1 {
+		t.Fatalf("%d messages", len(l.Items))
+	}
+	m := l.Items[0]
+	t.Logf("message state %s, delivered via %s", m.State, m.DeliveredVia)
+	if m.State != "delivered" && m.State != "acknowledged" {
+		t.Fatalf("the message is %s: it never reached the agent", m.State)
+	}
+	if m.DeliveredVia != "post_tool" && m.DeliveredVia != "stop" && m.DeliveredVia != "mcp" {
+		t.Fatalf("delivered via %q", m.DeliveredVia)
+	}
+	if b, err := os.ReadFile(filepath.Join(p.dir, "reply.txt")); err != nil || !strings.Contains(strings.ToLower(string(b)), "pineapple") {
+		t.Errorf("the agent did not do what the message asked: reply.txt %q, %v", b, err)
+	}
+	if m.State != "acknowledged" {
+		t.Errorf("the agent did not confirm the message (state %s)", m.State)
+	}
+	if n := i.count(`SELECT count(*) FROM approvals WHERE state = 'approved'`); n != approved {
+		t.Fatalf("%d approvals appeared during the run", n-approved)
+	}
+}

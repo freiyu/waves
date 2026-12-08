@@ -151,6 +151,11 @@ export function createClient(transport: Transport, session: Session) {
     revokeElevation: (secret: string) => call('post', '/auth/stepup/revoke', { elevation: secret }),
     /** Views over contract data for the redesigned pages. */
     x: {
+      /** A blocked task back to Ready (no open execution of it). */
+      retryTask: (id: string) => call('post', '/tasks/{id}/retry', { path: { id } }),
+      /** Messages the human queued for an execution (the last 50, oldest first). */
+      messages: (id: string) => call('get', '/executions/{id}/messages', { path: { id } }),
+      sendMessage: (id: string, text: string) => call('post', '/executions/{id}/messages', { path: { id }, body: { text } }),
       /** Projects registered as forks of another project. */
       forks: async (): Promise<{ items: ForkLink[] }> => {
         const l = await call('get', '/projects', list<'/projects'>({ limit: 200 }));

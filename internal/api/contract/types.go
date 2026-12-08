@@ -524,6 +524,37 @@ type ExecutionList struct {
 	NextCursor string             `json:"next_cursor,omitempty"`
 }
 
+// ExecutionMessage is text the human queued for the agent of a running task. It is a message, never an approval.
+type ExecutionMessage struct {
+	ID    string `json:"id" required:"true"`
+	Seq   int    `json:"seq" required:"true"`
+	Text  string `json:"text" required:"true"`
+	State string `json:"state" required:"true" enum:"queued,delivered,acknowledged,expired"`
+	// CreatedBy is how the sender appears in the audit trail (a short reference, never a secret).
+	CreatedBy      string     `json:"created_by" required:"true"`
+	CreatedAt      time.Time  `json:"created_at" required:"true"`
+	DeliveredAt    *time.Time `json:"delivered_at,omitempty"`
+	DeliveredVia   string     `json:"delivered_via,omitempty" enum:"post_tool,stop,mcp"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
+}
+
+type ExecutionMessageList struct {
+	Items []ExecutionMessage `json:"items" required:"true"`
+}
+
+type SendMessageRequest struct {
+	ID   string `path:"id" required:"true"`
+	Text string `json:"text" required:"true"`
+}
+
+// PendingMessage is a queued message as the agent gets it (MCP) or the hook prints it.
+type PendingMessage struct {
+	ID   string `json:"id" required:"true"`
+	Text string `json:"text" required:"true"`
+	// From is the channel that sent it: the dashboard (a signed-in browser) or the command line (an operator token).
+	From string `json:"from" required:"true" enum:"dashboard,command line"`
+}
+
 type Lease struct {
 	ID string `json:"id" required:"true"`
 	// Connected is true while the agent's MCP session is connected: the lease then has no deadline and ExpiresAt is absent.
@@ -607,6 +638,12 @@ type ResolveRequest struct {
 	Decision string `json:"decision" required:"true" enum:"fail,complete_partial,resume,retry_fresh"`
 }
 
+// RetryTaskRequest moves a Blocked task back to Ready. The reason is for the person typing it in a terminal; the dashboard sends none.
+type RetryTaskRequest struct {
+	ID     string `path:"id" required:"true"`
+	Reason string `json:"reason,omitempty"`
+}
+
 // ---- harnesses and guard ----
 
 type Capability struct {
@@ -632,7 +669,7 @@ type HarnessList struct {
 type GuardInfo struct {
 	Policy    string `json:"policy" required:"true" enum:"off,audit,enforce"`
 	Installed bool   `json:"installed" required:"true"`
-	// WaitingHooks is true when the Stop, UserPromptSubmit and SessionEnd hooks that tell Waves a harness waits are on disk.
+	// WaitingHooks is true when the Stop, UserPromptSubmit, PostToolUse and SessionEnd hooks that tell Waves a harness waits (and carry messages to it) are on disk.
 	// False for a project connected before they existed (connect again) or not connected at all.
 	WaitingHooks      bool   `json:"waiting_hooks" required:"true"`
 	Drift             string `json:"drift,omitempty"` // set when a recorded connection no longer matches the hook on disk

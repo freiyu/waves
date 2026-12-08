@@ -44,7 +44,10 @@ func TestHookDriftShowsEveryWayToSwitchTheGuardOff(t *testing.T) {
 			return os.WriteFile(settings, []byte(strings.Replace(string(good), " hook --policy audit", " hook --policy off", 1)), 0o600)
 		}, "was changed"},
 		{"timeout changed", func() error {
-			return os.WriteFile(settings, []byte(strings.Replace(string(good), `"timeout": 5`, `"timeout": 500`, 1)), 0o600)
+			// The guard hook's own timeout: the signal hooks are listed too, and PostToolUse sorts before PreToolUse.
+			g := string(good)
+			at := strings.Index(g, `"PreToolUse"`)
+			return os.WriteFile(settings, []byte(g[:at]+strings.Replace(g[at:], `"timeout": 5`, `"timeout": 500`, 1)), 0o600)
 		}, "was changed"},
 		{"not json", func() error { return os.WriteFile(settings, []byte("{"), 0o600) }, "cannot be read"},
 	}

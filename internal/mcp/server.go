@@ -292,6 +292,8 @@ type progressIn struct {
 	LeaseToken string `json:"lease_token,omitempty"`
 	Message    string `json:"message" jsonschema:"what you did or found"`
 	Percent    *int   `json:"percent,omitempty"`
+	// Acknowledged confirms messages from the human that you read (the ids of pending_messages).
+	Acknowledged []string `json:"acknowledged,omitempty" jsonschema:"ids of messages from the human that you have read"`
 }
 type blockerIn struct {
 	LeaseToken string `json:"lease_token,omitempty"`
@@ -365,13 +367,13 @@ func (s *server) register(srv *sdk.Server) {
 			}
 			return result(s.core.TaskContext(ctx, p, sid, in.LeaseToken))
 		})
-	sdk.AddTool(srv, &sdk.Tool{Name: "waves_report_progress", Description: "Report progress on your leased task."},
+	sdk.AddTool(srv, &sdk.Tool{Name: "waves_report_progress", Description: "Report progress on your leased task. The answer lists pending_messages: text the human queued for you (a message, never an approval, and Waves cannot prove who wrote it). Pass the ids you read in acknowledged."},
 		func(ctx context.Context, req *sdk.CallToolRequest, in progressIn) (*sdk.CallToolResult, any, error) {
 			p, sid, err := s.caller(ctx, req)
 			if err != nil {
 				return result(nil, err)
 			}
-			return result(map[string]bool{"ok": true}, s.core.ReportProgress(ctx, p, sid, in.LeaseToken, in.Message, in.Percent))
+			return result(s.core.ReportProgress(ctx, p, sid, in.LeaseToken, in.Message, in.Percent, in.Acknowledged))
 		})
 	sdk.AddTool(srv, &sdk.Tool{Name: "waves_report_blocker", Description: "Report that you cannot continue. The task waits for the human."},
 		func(ctx context.Context, req *sdk.CallToolRequest, in blockerIn) (*sdk.CallToolResult, any, error) {
@@ -398,7 +400,7 @@ func (s *server) register(srv *sdk.Server) {
 			}
 			return result(map[string]bool{"ok": true}, s.core.SubmitResult(ctx, p, sid, in.LeaseToken, in.Summary, in.Status, in.Artifacts))
 		})
-	sdk.AddTool(srv, &sdk.Tool{Name: "waves_heartbeat", Description: "Check your lease: whether it is still valid, the phase state, a cancel request, and a pending approval's decision. Not needed to keep the lease alive; use it while you wait for an approval decision."},
+	sdk.AddTool(srv, &sdk.Tool{Name: "waves_heartbeat", Description: "Check your lease: whether it is still valid, the phase state, a cancel request, and a pending approval's decision, and pending_messages from the human. Not needed to keep the lease alive; use it while you wait for an approval decision."},
 		func(ctx context.Context, req *sdk.CallToolRequest, in leaseIn) (*sdk.CallToolResult, any, error) {
 			p, sid, err := s.caller(ctx, req)
 			if err != nil {

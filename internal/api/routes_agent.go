@@ -19,6 +19,9 @@ func (s *Server) agentHandlers() map[string]handler {
 		"POST /executions/{id}/cancel":          s.cancelExecution,
 		"POST /executions/{id}/resolve":         s.resolveExecution,
 		"POST /executions/{id}/orphans/stop":    s.stopOrphans,
+		"POST /tasks/{id}/retry":                s.retryTask,
+		"GET /executions/{id}/messages":         s.listMessages,
+		"POST /executions/{id}/messages":        s.sendMessage,
 		"GET /harnesses":                        s.harnesses,
 		"GET /projects/{id}/guard":              s.guardInfo,
 		"GET /projects/{id}/guard/decisions":    s.guardDecisions,
@@ -101,6 +104,20 @@ func (s *Server) resolveExecution(w http.ResponseWriter, r *http.Request, p core
 		return err
 	}
 	return s.execution(w, r, p)
+}
+
+func (s *Server) retryTask(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := decode(r, &req); err != nil {
+		return err
+	}
+	if err := s.core.RetryTask(r.Context(), p, r.PathValue("id")); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (s *Server) stopOrphans(w http.ResponseWriter, r *http.Request, _ core.Principal) error {
@@ -202,18 +219,45 @@ func (s *Server) guardDecide(w http.ResponseWriter, r *http.Request, p core.Prin
 	return writeJSON(w, 200, d)
 }
 
-// guardSignal takes the Stop and UserPromptSubmit hook signals. Guard token only; the answer never says whether the
-// session holds a lease.
+// guardSignal takes the Stop, UserPromptSubmit, PostToolUse and SessionEnd hook signals. Guard token only. The answer
+// is 204, or 200 with the messages queued for that session's task, which does tell a guard-token holder that the
+// session has a lease and a message: the guard token sits inside the boundary the manual calls not defended.
 func (s *Server) guardSignal(w http.ResponseWriter, r *http.Request, p core.Principal) error {
 	var sig core.HookSignal
 	if err := decode(r, &sig); err != nil {
 		return err
 	}
-	if err := s.core.SignalGuard(r.Context(), p, sig); err != nil {
+	msgs, err := s.core.SignalGuard(r.Context(), p, sig)
+	if err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	if len(msgs) == 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}
+	return writeJSON(w, 200, map[string]any{"messages": msgs})
+}
+
+func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	var req struct {
+		Text string `json:"text"`
+	}
+	if err := decode(r, &req); err != nil {
+		return err
+	}
+	m, err := s.core.SendMessage(r.Context(), p, r.PathValue("id"), req.Text)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 201, m)
+}
+
+func (s *Server) listMessages(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	l, err := s.core.ListMessages(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, l)
 }
 
 func (s *Server) tasksRoute(w http.ResponseWriter, r *http.Request, p core.Principal) error {
@@ -227,8 +271,6 @@ func (s *Server) tasksRoute(w http.ResponseWriter, r *http.Request, p core.Princ
 	switch r.PathValue("action") {
 	case "cancel":
 		err = s.core.CancelTask(r.Context(), p, r.PathValue("id"), req.Reason)
-	case "retry":
-		err = s.core.RetryTask(r.Context(), p, r.PathValue("id"))
 	case "resume":
 		err = s.core.ResumeTask(r.Context(), p, r.PathValue("id"))
 	case "run":

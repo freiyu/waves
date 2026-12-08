@@ -119,9 +119,10 @@ func encodeJSON(m map[string]any) []byte {
 }
 
 // planned computes both files after connecting with policy.
-// signalEvents are the Claude Code events that tell Waves a turn ended (Stop) or began (UserPromptSubmit). Their hooks
-// only report: they never decide, never block, and exit 0 whatever happens.
-var signalEvents = map[string]string{"Stop": "stop", "UserPromptSubmit": "prompt", "SessionEnd": "end"}
+// signalEvents are the Claude Code events that tell Waves a turn ended (Stop) or began (UserPromptSubmit), a tool call
+// finished (PostToolUse) or the session ended. Their hooks never decide anything about a call and exit 0 whatever
+// happens. The only thing they may print is a message the human queued for the task (PostToolUse, Stop).
+var signalEvents = map[string]string{"Stop": "stop", "UserPromptSubmit": "prompt", "PostToolUse": "post", "SessionEnd": "end"}
 
 func signalEntry(bin, event string) map[string]any {
 	return map[string]any{"hooks": []any{map[string]any{"type": "command", "command": shQuote(bin) + " hook --signal " + event, "timeout": 5}}}
@@ -268,7 +269,7 @@ func plannedEdits(root, project, policy string) (settings, mcpFile []byte, lines
 	eb, _ := json.Marshal(entry)
 	lines = []string{
 		"# " + f.settings,
-		`+ "hooks": { "PreToolUse": [ ` + string(eb) + ` ], "Stop": [ ... hook --signal stop ], "UserPromptSubmit": [ ... hook --signal prompt ], "SessionEnd": [ ... hook --signal end ] }`,
+		`+ "hooks": { "PreToolUse": [ ` + string(eb) + ` ], "Stop": [ ... hook --signal stop ], "UserPromptSubmit": [ ... hook --signal prompt ], "PostToolUse": [ ... hook --signal post ], "SessionEnd": [ ... hook --signal end ] }`,
 		`+ "enabledMcpjsonServers": [ "waves" ]`,
 		"# " + f.mcp,
 		fmt.Sprintf(`+ "mcpServers": { "waves": { "type": "stdio", "command": %q, "args": ["mcp", "--project", %q] } }`, bin, project),
@@ -456,7 +457,7 @@ func (s *Service) Disconnect(ctx context.Context, p Principal, elevation, projec
 	var rec changeRecord
 	json.Unmarshal([]byte(raw), &rec)
 	f := filesOf(root)
-	lines := []string{"# " + f.settings, `- the Waves PreToolUse, Stop, UserPromptSubmit and SessionEnd hooks`, "# " + f.mcp, `- "mcpServers.waves"`}
+	lines := []string{"# " + f.settings, `- the Waves PreToolUse, Stop, UserPromptSubmit, PostToolUse and SessionEnd hooks`, "# " + f.mcp, `- "mcpServers.waves"`}
 	err = s.tx(ctx, func(t *Tx) error {
 		if err := s.RequireElevation(ctx, t, p, elevation); err != nil {
 			return err

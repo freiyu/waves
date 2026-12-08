@@ -34,7 +34,7 @@
     const items = res.data?.items;
     if (items && filter !== 'all' && !items.some((x) => groupOf(x) === filter)) filter = 'all';
   });
-  type Target = { id: string; title: string; code: string };
+  type Target = { id: string; title: string; code: string; task?: boolean };
   let retrying = $state<Target | null>(null);
   let releasing = $state<Target | null>(null);
   const short = (r: ExecutionSummary): Target => ({ id: r.id, title: r.task_title, code: r.task_code });
@@ -45,7 +45,7 @@
   const NOTE: Record<string, string> = {
     waiting: 'Claude Code stopped and asks you something in its own session. It keeps its task and its lock until you release it.',
     stopped: 'Retry the task, accept the partial result or mark it failed. Nothing reruns on its own.',
-    failed: 'Read the log and the diff. The task stays blocked until you retry it from a terminal with ',
+    failed: 'Read the log and the diff. The task stays blocked until you retry it. Nothing reruns on its own.',
     blocked: 'The task is blocked. Open the execution to read what happened.',
   };
   const when = (r: ExecutionSummary) => (r.waiting_since ? `waiting ${waitedFor(r.waiting_since)}` : r.ended_at ? ago(r.ended_at) : r.started_at ? ago(r.started_at) : '');
@@ -97,10 +97,11 @@
             <li><article class="panel dcard">
               <div class="flex items-center justify-between gap-3"><Badge state={kind === 'waiting' ? 'waiting_for_instruction' : r.state} /><span class="text-xs text-fg-muted">{when(r)}</span></div>
               <div><h3><a class="tlink" href={href('/executions/' + r.id)}>{visible(r.task_title)}</a></h3><div class="text-[13px] font-bold">{r.task_code} · {r.project_name}</div></div>
-              <p class="text-[13px]">{NOTE[kind]}{#if kind === 'failed'}<span class="mono">waves task retry</span>.{/if}</p>
+              <p class="text-[13px]">{NOTE[kind]}</p>
               <div class="mt-auto flex flex-wrap gap-2.5">
                 {#if kind === 'waiting'}<Btn kind="info" label="Release {r.task_title}" onclick={() => (releasing = short(r))}>Release</Btn>
                 {:else if kind === 'stopped'}<Btn kind="warn" label="Retry {r.task_title}" onclick={() => (retrying = short(r))}>Retry</Btn><Btn kind="ok" label="Resolve {r.task_title}" href={href(`/executions/${r.id}/recovery`)}>Resolve</Btn>
+                {:else if kind === 'failed'}<Btn kind="warn" label="Retry {r.task_title}" onclick={() => (retrying = { ...short(r), id: r.task_id, task: true })}>Retry</Btn><Btn label="Open execution of {r.task_title}" href={href('/executions/' + r.id)}>Open execution</Btn>
                 {:else}<Btn label="Open execution of {r.task_title}" href={href('/executions/' + r.id)}>Open execution</Btn>{/if}
               </div>
             </article></li>

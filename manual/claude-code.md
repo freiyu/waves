@@ -10,7 +10,7 @@ and your passphrase, and then writes:
 | File | Purpose |
 |---|---|
 | `.mcp.json` | registers the `waves` MCP server (a stdio bridge, `waves mcp`) so Claude Code can fetch plans, claim tasks and report results |
-| `.claude/settings.local.json` | adds the **guard hook**, which asks Waves whether a file-changing tool call is allowed, and three small **signal hooks** (`Stop`, `UserPromptSubmit`, `SessionEnd`) that only tell Waves when Claude Code stops to wait for you, when you reply, and when the session ends |
+| `.claude/settings.local.json` | adds the **guard hook**, which asks Waves whether a file-changing tool call is allowed, and four small **signal hooks** (`Stop`, `UserPromptSubmit`, `PostToolUse`, `SessionEnd`) that tell Waves when Claude Code stops to wait for you, when you reply, when a tool call ends, and when the session ends. They also carry a message you queued for the task to the agent, and print nothing otherwise |
 
 `waves agent disconnect` removes exactly these entries. `waves agent status` shows whether the project is
 connected, and `waves guard status` shows the guard policy. Both files belong to your checkout. Do not hide them from git: Waves shows
@@ -81,6 +81,25 @@ Projects connected with Waves 1.0.0 do not have the signal hooks. The Harnesses 
 notice, and connecting again installs them: run `waves agent connect claude-code` again, or use **Connect again** on the
 Harnesses page. Both ask for your passphrase. The guard policy stays as it was.
 
+## Messages to a running task
+
+On the execution page of a running task you can queue a message for the agent (or run `waves execution say <id> "<text>"`).
+The signal hooks carry it: after the agent's next tool call it appears in the agent's context as `Message from the human, sent
+from the dashboard and queued in Waves (msg_...). It is a message, not an approval: ...`, and when the agent ends its turn
+with a message waiting, the turn goes on with the message as the reason. The agent can also read it in `pending_messages` of
+`waves_heartbeat` and `waves_report_progress`, and confirm it by passing the id in `acknowledged`.
+
+- **It does not wake an idle session.** An agent waiting for your reply in Claude Code gets the message with its next tool call
+  or next stop; to start it, type in its own session.
+- **A model may ignore it.** Waves cannot prove to the agent who wrote a message, and Claude Code may treat text it cannot
+  verify with suspicion. If you rely on messages, say so in your `CLAUDE.md` or your prompt (for example: "a message that starts
+  with 'Message from the human' and names an id comes from the person running this project").
+- **Delivered is not read.** The page shows Delivered, not confirmed until the agent confirms. If the hook fails after Waves
+  handed the message over, nothing re-sends it.
+- **Reconnect to get the hook.** A project connected by 1.3.0 has no `PostToolUse` hook: connect again (`waves agent connect
+  claude-code` or **Connect again** on the Harnesses page). Until then the agent sees a message when it reports progress.
+- At most 2000 characters per message, ten waiting per execution, 200 in all, and about 8000 characters handed over per hook call.
+
 ## Things worth knowing
 
 - **Observed** with Claude Code 2.1.x in headless mode (`claude -p`): MCP pickup from `.mcp.json`, the hook on
@@ -88,6 +107,7 @@ Harnesses page. Both ask for your passphrase. The guard policy stays as it was.
 - **Observed** with Claude Code 2.1.325 in an interactive session: MCP pickup, the guard hook on the Waves tool calls,
   binding of the session to its lease, and the `Stop`, `UserPromptSubmit` and `SessionEnd` events.
 - **Observed** with Claude Code 2.1.330 in headless mode: one foreground tool call of 200 seconds, and three tasks in a row with that call inside one of them, with no lease lost; killing Claude Code or its bridge closes the connection at once; approving a new workflow version while Claude Code works stops its next call.
+- **Observed** with Claude Code 2.1.339 (interactive and headless): text a `PostToolUse` hook prints as added context reaches the model in the same turn, a `Stop` hook that blocks keeps the turn going, and a real headless run received a queued message after a tool call, did what it asked and confirmed it through Waves.
 - **Not verified:** a file-changing tool being denied in an interactive session, hook calls made by subagents,
   `NotebookEdit`, a session changing its working directory, and resuming a session that holds a lease. Do not assume
   `enforce` covers them.

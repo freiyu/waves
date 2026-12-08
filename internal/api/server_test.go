@@ -219,6 +219,9 @@ func TestNonOperatorCredentialsAreRefused(t *testing.T) {
 	for _, r := range []req{
 		{method: "POST", path: "/api/v1/auth/stepup", body: `{"passphrase":"` + testPass + `"}`, bearer: guard},
 		{method: "POST", path: "/api/v1/audit/acknowledge", bearer: guard},
+		{method: "POST", path: "/api/v1/tasks/tsk_any/retry", bearer: guard},
+		{method: "POST", path: "/api/v1/executions/exe_any/messages", body: `{"text":"hello"}`, bearer: guard},
+		{method: "GET", path: "/api/v1/executions/exe_any/messages", bearer: guard},
 		{method: "PUT", path: "/api/v1/auth/passphrase", body: `{"current":"a","new":"b"}`, bearer: guard},
 	} {
 		if res, m := h.do(r); res.StatusCode != 403 {
@@ -227,8 +230,8 @@ func TestNonOperatorCredentialsAreRefused(t *testing.T) {
 	}
 	var n int
 	h.db.R.QueryRow(`SELECT count(*) FROM audit WHERE event = 'auth.bypass_attempt'`).Scan(&n)
-	if n != 5 {
-		t.Fatalf("bypass attempts audited = %d, want 5", n)
+	if n != 8 {
+		t.Fatalf("bypass attempts audited = %d, want 8", n)
 	}
 	if res, _ := h.do(req{method: "GET", path: "/api/v1/status", bearer: "wop_forged"}); res.StatusCode != 401 { // guard:allow fake test fixture
 		t.Fatalf("forged token: %d", res.StatusCode)

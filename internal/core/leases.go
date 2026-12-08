@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"waves/internal/api/contract"
 	"waves/internal/store"
 )
 
@@ -268,6 +269,9 @@ type HeartbeatResult struct {
 	CancelRequested bool      `json:"cancel_requested"`
 	Approval        string    `json:"approval,omitempty"` // pending | approved | rejected
 	ExpiresAt       time.Time `json:"expires_at"`
+	// PendingMessages are messages the human queued for this task. They are text, never an approval. Confirm them
+	// with the acknowledged field of waves_report_progress.
+	PendingMessages []contract.PendingMessage `json:"pending_messages,omitempty"`
 }
 
 // Heartbeat extends the lease. Calls closer than 15 s apart do not extend it.
@@ -315,28 +319,47 @@ func (s *Service) Heartbeat(ctx context.Context, p Principal, mcpSession, token 
 		var apr sql.NullString
 		t.QueryRowContext(ctx, `SELECT state FROM approvals WHERE subject_id = ? AND category = 'risky_action' ORDER BY requested_at DESC, rowid DESC LIMIT 1`, l.execution).Scan(&apr)
 		out.LeaseOK, out.PhaseState, out.CancelRequested, out.Approval = true, snake(ps), cancel == 1, apr.String
+		if out.PendingMessages, err = s.takeQueued(ctx, t, l.execution, "mcp", maxDeliveryRunes); err != nil {
+			return err
+		}
 		t.afterCommit(s.pokeLeases)
 		return nil
 	})
 	return out, err
 }
 
-// ReportProgress appends a progress line to the execution.
-func (s *Service) ReportProgress(ctx context.Context, p Principal, mcpSession, token, message string, percent *int) error {
+// ProgressResult is what a progress report answers: the messages the human queued since the agent last asked.
+type ProgressResult struct {
+	OK              bool                      `json:"ok"`
+	PendingMessages []contract.PendingMessage `json:"pending_messages,omitempty"`
+}
+
+// ReportProgress appends a progress line to the execution. acknowledged names messages the agent read; it answers
+// with the messages that wait.
+func (s *Service) ReportProgress(ctx context.Context, p Principal, mcpSession, token, message string, percent *int, acknowledged []string) (ProgressResult, error) {
 	message = Visible(truncate(message, 2000)) // a progress line is read in a terminal and a log view: no raw escape or direction characters
+	out := ProgressResult{OK: true}
 	err := s.tx(ctx, func(t *Tx) error {
+		out.PendingMessages = nil
 		l, err := s.lease(ctx, t, p, mcpSession, token)
 		if err != nil {
 			return err
 		}
 		pl, _ := json.Marshal(map[string]any{"message": message, "percent": percent})
-		_, err = t.ExecContext(ctx, `INSERT INTO execution_events(execution_id, ts, kind, payload_json) VALUES (?,?, 'progress', ?)`, l.execution, s.ts(), string(pl))
-		if err == nil {
-			t.afterCommit(func() { s.appendLog(l.execution, "progress "+message) })
+		if _, err = t.ExecContext(ctx, `INSERT INTO execution_events(execution_id, ts, kind, payload_json) VALUES (?,?, 'progress', ?)`, l.execution, s.ts(), string(pl)); err != nil {
+			return wrap(err, "record progress")
 		}
-		return wrap(err, "record progress")
+		t.afterCommit(func() { s.appendLog(l.execution, "progress "+message) })
+		if err := s.acknowledge(ctx, t, l.execution, acknowledged, Actor{Scope: "agent", Ref: p.ActorRef()}); err != nil {
+			return err
+		}
+		out.PendingMessages, err = s.takeQueued(ctx, t, l.execution, "mcp", maxDeliveryRunes)
+		return err
 	})
-	return err
+	if err != nil {
+		return ProgressResult{}, err
+	}
+	return out, nil
 }
 
 // ReportBlocker blocks the task with the agent's reason; the human decides.

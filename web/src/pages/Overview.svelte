@@ -13,6 +13,7 @@
   import Btn from '../lib/Btn.svelte';
   import Note from '../lib/Note.svelte';
   import TopRow from '../lib/TopRow.svelte';
+  import PairPhone from '../lib/PairPhone.svelte';
   import Badge from '../lib/Badge.svelte';
   import Bar from '../lib/Bar.svelte';
   import Icon from '../lib/Icon.svelte';
@@ -56,7 +57,7 @@
 
 <TopRow>
   {#snippet crumb()}<span class="crumb">Overview</span>{/snippet}
-  {#snippet actions()}<Btn href={href('/projects?register')}>Register project</Btn>{/snippet}
+  {#snippet actions()}<PairPhone /><Btn href={href('/projects?register')}>Register project</Btn>{/snippet}
 </TopRow>
 <View res={execs} label="the overview">
   {#snippet children(e)}

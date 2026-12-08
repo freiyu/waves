@@ -22,6 +22,8 @@
   import { taskState } from '../lib/flow';
   import { status, label } from '../lib/status';
   import RowMenu from '../lib/RowMenu.svelte';
+  import Btn from '../lib/Btn.svelte';
+  import RetryTask from '../lib/RetryTask.svelte';
   import { copyText } from '../lib/copy';
 
   const a = app();
@@ -33,6 +35,7 @@
   const current = resource(async () => (wf.data?.current_id ? a.api.workflowVersion(wf.data.current_id) : null), ['workflow.changed']);
 
   let filter = $state('all');
+  let retrying = $state<{ id: string; title: string; code: string; task?: boolean } | null>(null);
   const inFilter = (t: TaskSummary, f = filter) => f === 'all' || (f === 'active' ? ['active', 'attention'].includes(status(t.state).tone) : status(t.state).tone === 'warning');
   // The service names the phase whose tasks are listed by its id.
   const phaseOf = (p: ProjectDetail) => p.phases.find((x) => x.id === p.tasks_phase);
@@ -76,7 +79,7 @@
                     <h3>{#if t.execution_id}<a class="tlink" href={href('/executions/' + t.execution_id)}>{visible(t.title)}</a>{:else}{visible(t.title)}{/if}</h3>
                     <span class="full" aria-hidden="true">{visible(t.title)}</span>
                   </div>
-                  <div class="barslot">{#if state === 'in_progress'}<Bar running label="{t.title} is running" />{/if}</div>
+                  <div class="barslot">{#if state === 'in_progress'}<Bar running label="{t.title} is running" />{:else if state === 'blocked'}<Btn sm kind="warn" label="Retry {t.title}" onclick={() => (retrying = e && ['interrupted', 'disconnected'].includes(e.state) ? { id: e.id, title: t.title, code: t.code } : { id: t.id, title: t.title, code: t.code, task: true })}>Retry</Btn>{/if}</div>
                   <div class="truncate text-xs text-fg-muted" title={meta}>{meta}</div>
                 </li>
               {:else}
@@ -155,4 +158,7 @@
 
 {#if deciding}
   <DecideFlow approvalId={deciding.id} mode={deciding.mode} oncancel={() => (deciding = null)} ondone={() => { deciding = null; void shellStatus.reload(); void res.reload(); }} />
+{/if}
+{#if retrying}
+  <RetryTask target={retrying} oncancel={() => (retrying = null)} ondone={() => { retrying = null; void res.reload(); void execs.reload(); }} />
 {/if}

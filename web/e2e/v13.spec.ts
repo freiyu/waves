@@ -136,6 +136,44 @@ test.describe('on a phone', () => {
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
     // The 44 px touch target holds for the buttons of the dialog.
-    for (const b of await dlg.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5); // 44, less the tail of the press animation
+    // A button that was just pressed is still shrinking for a moment, so the height is polled until it settles at 44 (flaked once in six runs when measured once).
+    for (const b of await dlg.getByRole('button').all()) await expect.poll(async () => (await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+  });
+});
+
+test.describe('Pair phone from the Overview', () => {
+  test('with LAN access running, one button and the passphrase give the QR code', async ({ page }) => {
+    await open(page, '#/', '?scenario=lan');
+    await page.getByRole('button', { name: 'Pair phone' }).click();
+    const step = page.getByRole('dialog');
+    await step.getByLabel('Name for this phone (optional)').fill('Pixel 8');
+    await step.getByLabel('Passphrase').fill(PASS);
+    await step.getByRole('button', { name: 'Make link' }).click();
+    const dlg = page.getByRole('dialog', { name: 'Pair a phone' });
+    await expect(dlg.getByRole('img', { name: /QR code/ })).toBeVisible();
+    await expect(dlg.getByTestId('pair-url')).toContainText('https://192.168.1.23:');
+    await dlg.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByTestId('pair-url')).toHaveCount(0);
+  });
+
+  test('without LAN access it says what is missing and leads to Settings', async ({ page }) => {
+    await open(page, '#/');
+    await page.getByRole('button', { name: 'Pair phone' }).click();
+    const dlg = page.getByRole('dialog', { name: 'LAN access is not running' });
+    await expect(dlg.getByText('Turn it on in Settings')).toBeVisible();
+    await expect(dlg.getByLabel('Passphrase')).toHaveCount(0); // nothing is asked until there is something to pair
+    await dlg.getByRole('button', { name: 'Open Settings' }).click();
+    await expect(page).toHaveURL(/#\/settings$/);
+    await expect(page.getByTestId('lan-state')).toHaveText('Off');
+  });
+
+  test('a wrong passphrase makes no link', async ({ page }) => {
+    await open(page, '#/', '?scenario=lan');
+    await page.getByRole('button', { name: 'Pair phone' }).click();
+    const step = page.getByRole('dialog');
+    await step.getByLabel('Passphrase').fill('wrong one');
+    await step.getByRole('button', { name: 'Make link' }).click();
+    await expect(step.getByText('Wrong passphrase.')).toBeVisible();
+    await expect(page.getByTestId('pair-url')).toHaveCount(0);
   });
 });

@@ -568,3 +568,29 @@ func TestOnlyTheOperatorAcceptsPartialWorkAndThePhaseStaysOpen(t *testing.T) {
 		t.Fatalf("task %s, phase %s", a.state(t, "tasks", t1), a.state(t, "phases", a.phase1))
 	}
 }
+
+// A failed execution is on the attention list only while its task is Blocked, so the move back to Ready must tell the dashboard.
+func TestRetryingATaskTellsTheDashboardTheAttentionListChanged(t *testing.T) {
+	a := startedFlow(t)
+	t1 := a.task(t, "p1-t1")
+	r, _ := a.s.ClaimTask(a.ctx, a.agent, "s1", t1, "")
+	if err := a.s.CancelExecution(a.ctx, a.p, r.ExecutionID); err != nil {
+		t.Fatal(err)
+	}
+	sub, _, _ := a.s.bus.Subscribe(0)
+	defer a.s.bus.Unsubscribe(sub)
+	if err := a.s.RetryTask(a.ctx, a.p, t1); err != nil {
+		t.Fatal(err)
+	}
+	timeout := time.After(2 * time.Second)
+	for {
+		select {
+		case ev := <-sub.C:
+			if ev.Name == "attention.changed" {
+				return
+			}
+		case <-timeout:
+			t.Fatal("a retried task published no attention.changed")
+		}
+	}
+}

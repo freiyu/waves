@@ -858,6 +858,89 @@
         }
       }
     },
+    "/executions/{id}/messages": {
+      "get": {
+        "summary": "Messages queued for the agent of this execution",
+        "description": "Scope: op",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractExecutionMessageList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Queue a message for the agent of a running execution (never an approval)",
+        "description": "Scope: op",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractSendMessageRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractExecutionMessage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/executions/{id}/orphans/stop": {
       "post": {
         "summary": "Stop orphaned tool processes",
@@ -1916,6 +1999,46 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks/{id}/retry": {
+      "post": {
+        "summary": "Blocked task back to Ready (refused while an execution of it is open)",
+        "description": "Scope: op",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractRetryTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -3189,6 +3312,80 @@
         ],
         "type": "object"
       },
+      "ContractExecutionMessage": {
+        "properties": {
+          "acknowledged_at": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "delivered_at": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "delivered_via": {
+            "enum": [
+              "post_tool",
+              "stop",
+              "mcp"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "delivered",
+              "acknowledged",
+              "expired"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "seq",
+          "text",
+          "state",
+          "created_by",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "ContractExecutionMessageList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContractExecutionMessage"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "ContractExecutionSummary": {
         "properties": {
           "duration_s": {
@@ -4399,6 +4596,14 @@
         ],
         "type": "object"
       },
+      "ContractRetryTaskRequest": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ContractReviewTask": {
         "properties": {
           "attempts": {
@@ -4449,6 +4654,17 @@
           "state",
           "attempts",
           "files_changed"
+        ],
+        "type": "object"
+      },
+      "ContractSendMessageRequest": {
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ],
         "type": "object"
       },

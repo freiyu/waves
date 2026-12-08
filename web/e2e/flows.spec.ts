@@ -260,7 +260,8 @@ test.describe('components', () => {
   test('a failed execution offers what really exists: opening it', async ({ page }) => {
     await open(page, '#/executions');
     const card = page.getByRole('list', { name: 'Needs attention' }).getByRole('listitem').filter({ hasText: 'Fix flaky checkout test' });
-    await expect(card).toContainText('waves task retry');
+    await expect(card).not.toContainText('waves task retry'); // Retry is a button now
+    await expect(card.getByRole('button', { name: /^Retry / })).toBeVisible();
     await expect(card.getByRole('link', { name: /^Open execution/ })).toHaveAttribute('href', /#\/executions\/exe_c41d09$/);
     await open(page, '#/');
     await expect(page.getByRole('list', { name: 'Also needs a look' }).getByRole('link', { name: /Fix flaky checkout test/ })).toBeVisible();

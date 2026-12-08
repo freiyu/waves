@@ -29,7 +29,8 @@ func (a *agentFlow) open(t *testing.T, exe string) int {
 }
 
 func (a *agentFlow) signal(t *testing.T, session, event string) error {
-	return a.s.SignalGuard(a.ctx, a.guard, HookSignal{SessionID: session, Event: event})
+	_, err := a.s.SignalGuard(a.ctx, a.guard, HookSignal{SessionID: session, Event: event})
+	return err
 }
 
 // A harness whose turn ended is not silent: it waits. The execution stays Running past the silence limits and the
@@ -124,7 +125,7 @@ func TestToolCallsAreASignOfLife(t *testing.T) {
 func TestWaitSignalCannotBeAbused(t *testing.T) {
 	a, r, task := leasedSession(t)
 	for name, p := range map[string]Principal{"mcp": a.agent, "operator": {Kind: KindOperator}, "session": a.p, "lease": {Kind: KindLease}} {
-		if err := a.s.SignalGuard(a.ctx, p, HookSignal{SessionID: "cc", Event: "stop"}); code(err) != "wrong_scope" {
+		if _, err := a.s.SignalGuard(a.ctx, p, HookSignal{SessionID: "cc", Event: "stop"}); code(err) != "wrong_scope" {
 			t.Fatalf("%s reported a wait: %v", name, err)
 		}
 	}
@@ -132,7 +133,7 @@ func TestWaitSignalCannotBeAbused(t *testing.T) {
 		t.Fatal("a refused signal left a wait")
 	}
 	for _, bad := range []HookSignal{{SessionID: "", Event: "stop"}, {SessionID: "cc", Event: "approve"}, {SessionID: "cc", Event: ""}} {
-		if err := a.s.SignalGuard(a.ctx, a.guard, bad); code(err) != "validation_failed" {
+		if _, err := a.s.SignalGuard(a.ctx, a.guard, bad); code(err) != "validation_failed" {
 			t.Fatalf("%+v accepted: %v", bad, err)
 		}
 	}
@@ -372,7 +373,7 @@ func TestSessionEndEndsAWaitAndShortensTheLease(t *testing.T) {
 	}
 	// SessionEnd from another credential or for a session without a lease does nothing.
 	for _, p := range []Principal{a.agent, {Kind: KindOperator}} {
-		if err := a.s.SignalGuard(a.ctx, p, HookSignal{SessionID: "cc", Event: "end"}); code(err) != "wrong_scope" {
+		if _, err := a.s.SignalGuard(a.ctx, p, HookSignal{SessionID: "cc", Event: "end"}); code(err) != "wrong_scope" {
 			t.Fatalf("scope %v ended a session: %v", p.Kind, err)
 		}
 	}

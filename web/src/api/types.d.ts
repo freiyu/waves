@@ -1110,6 +1110,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/executions/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Messages queued for the agent of this execution
+         * @description Scope: op
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContractExecutionMessageList"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContractErrorBody"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Queue a message for the agent of a running execution (never an approval)
+         * @description Scope: op
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ContractSendMessageRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContractExecutionMessage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContractErrorBody"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/executions/{id}/orphans/stop": {
         parameters: {
             query?: never;
@@ -2414,6 +2502,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Blocked task back to Ready (refused while an execution of it is open)
+         * @description Scope: op
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ContractRetryTaskRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContractErrorBody"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workflow-versions/{id}": {
         parameters: {
             query?: never;
@@ -2860,6 +3000,25 @@ export interface components {
             items: components["schemas"]["ContractExecutionSummary"][];
             next_cursor?: string;
         };
+        ContractExecutionMessage: {
+            /** Format: date-time */
+            acknowledged_at?: null | string;
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            /** Format: date-time */
+            delivered_at?: null | string;
+            /** @enum {string} */
+            delivered_via?: "post_tool" | "stop" | "mcp";
+            id: string;
+            seq: number;
+            /** @enum {string} */
+            state: "queued" | "delivered" | "acknowledged" | "expired";
+            text: string;
+        };
+        ContractExecutionMessageList: {
+            items: components["schemas"]["ContractExecutionMessage"][];
+        };
         ContractExecutionSummary: {
             duration_s?: null | number;
             /** Format: date-time */
@@ -3164,6 +3323,9 @@ export interface components {
             /** @enum {string} */
             decision: "fail" | "complete_partial" | "resume" | "retry_fresh";
         };
+        ContractRetryTaskRequest: {
+            reason?: string;
+        };
         ContractReviewTask: {
             attempts: number;
             code: string;
@@ -3175,6 +3337,9 @@ export interface components {
             state_detail?: string;
             summary?: string;
             title: string;
+        };
+        ContractSendMessageRequest: {
+            text: string;
         };
         ContractSession: {
             csrf_token: string;

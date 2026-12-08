@@ -47,6 +47,17 @@ in the output of `waves start`. Fix that cause (free the port, fix the folder, w
 computer no longer has the address at all, Waves starts with LAN access off instead. There is no switch to turn LAN access off without a
 running service.
 
+## A message stays Queued, or the agent ignores it
+
+- **Queued** means no hook or progress call has taken it yet. An agent that is idle, waiting for your reply, takes it only after
+  its next tool call or stop, and a paused, disconnected or not yet started execution keeps it until it runs. Type in the
+  agent's own session to start an idle one.
+- The execution page says when the connection has no message hook (a project connected by 1.3.0). Connect again, then the
+  message reaches the agent after its next tool call.
+- **Delivered, not confirmed** means Waves handed it over, not that the agent read it. A model may disregard text it cannot
+  verify; tell it in your prompt or `CLAUDE.md` that messages from Waves come from you.
+- **Not delivered** means the execution ended before the agent took it. Messages are not carried over to a retried task.
+
 ## Still stuck
 
 Collect `waves version`, the output of `waves doctor`, and the last lines of `~/.local/state/waves/service.log`,

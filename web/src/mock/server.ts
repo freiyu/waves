@@ -6,6 +6,7 @@ import type { Transport, TransportRequest, TransportResponse } from '../api/tran
 import type { ApprovalDetail, AttentionItem, ExecutionDetail, GraphLayout, Status } from '../api/models';
 import { FIRST_VALID_LINK, MOCK_CSRF, MOCK_PASSPHRASE, seed, type MockDb } from './seed';
 import { MockBus } from './bus';
+import { hasHidden } from '../lib/text';
 
 export interface MockOptions {
   now?: number;
@@ -69,7 +70,8 @@ export function createMock(opts: MockOptions = {}) {
     if (db.resetAlert) items.push({ kind: 'passphrase_reset', label: 'Passphrase was reset', subject: 'Reset from a terminal without the old passphrase. If it was not you, treat approvals since then as untrusted.', since: iso(now() - 300_000), ref_type: 'audit', ref_id: 'reset' });
     for (const a of scenario === 'empty' ? [] : db.approvals.values()) if (a.state === 'pending') items.push({ kind: 'approval', label: a.category_label, subject: a.subject, project_id: a.project_id, project_name: a.project_name, since: a.requested_at, ref_type: 'approval', ref_id: a.id });
     for (const e of db.executions.values()) {
-      if (e.state === 'failed' || e.state === 'disconnected')
+      // Like the service: a failed execution is listed only while its task is still blocked by it.
+      if ((e.state === 'failed' && db.details.get(e.project_id)?.tasks.find((t) => t.id === e.task_id)?.state === 'blocked') || e.state === 'disconnected')
         items.push({ kind: e.state === 'failed' ? 'execution_failed' : 'execution_disconnected', label: e.state === 'failed' ? 'Failed' : 'Disconnected', subject: `${e.id} ${e.task_title}`, project_id: e.project_id, project_name: e.project_name, since: e.history.at(-1)?.at ?? iso(now()), ref_type: 'execution', ref_id: e.id });
     }
     return items;
@@ -94,6 +96,7 @@ export function createMock(opts: MockOptions = {}) {
     const from = e.state;
     e.state = to;
     e.history.push({ at: iso(now()), state: to, detail });
+    if (['completed', 'failed', 'cancelled', 'interrupted'].includes(to)) for (const m of messages.get(e.id) ?? []) if (m.state === 'queued') m.state = 'expired';
     if (to !== 'running' && to !== 'waiting_approval') e.workspace_locked = false;
     recount();
     bus.emit('execution.changed', { execution_id: e.id, task_id: e.task_id, project_id: e.project_id, from, to });
@@ -107,6 +110,7 @@ export function createMock(opts: MockOptions = {}) {
     t.state = state;
     t.state_detail = detail;
     bus.emit('task.changed', { task_id: t.id, phase_id: project(projectId).active_phase?.id ?? '', from, to: state });
+    bus.emit('attention.changed', { count: attention().length });
   }
 
   function requireElevation(c: Ctx, approvalId: string | undefined, kinds: Array<'window' | 'single_use'>) {
@@ -450,6 +454,47 @@ export function createMock(opts: MockOptions = {}) {
     e.recovery = undefined;
     setTask(e.project_id, e.task_code, d === 'complete_partial' ? 'in_review' : d === 'resume' ? 'in_progress' : d === 'retry_fresh' ? 'ready' : 'cancelled');
     return ok(e);
+  });
+  r('POST /tasks/{id}/retry', (c) => {
+    const p = db.projects.map((x) => project(x.id)).find((x) => x.tasks.some((t) => t.id === c.params.id));
+    const t = p?.tasks.find((x) => x.id === c.params.id);
+    if (!p || !t) throw fail(404, 'not_found', 'No such task.');
+    if (t.state !== 'blocked') throw fail(409, 'invalid_state', `A task that is ${t.state} cannot be retried.`);
+    const open = [...db.executions.values()].find((e) => e.task_id === t.id && ['interrupted', 'disconnected'].includes(e.state));
+    if (open) throw fail(409, 'invalid_state', `Execution ${open.id} of this task is still open.`, 'Decide it on its Recovery page in the dashboard.');
+    setTask(p.id, t.code, 'ready');
+    return none();
+  });
+  // The service refuses a stopped execution, empty or long text, and a full queue; the mock keeps the same limits.
+  const messages = new Map<string, Array<{ id: string; seq: number; text: string; state: 'queued' | 'delivered' | 'acknowledged' | 'expired'; created_by: string; created_at: string }>>();
+  r('GET /executions/{id}/messages', (c) => {
+    exec(c.params.id!);
+    if (scenario === 'nomessages') throw fail(503, 'unavailable', 'The service could not read the messages.', 'Reload the page.');
+    return ok({ items: (messages.get(c.params.id!) ?? []).slice(-50) }); // the service lists the newest 50
+  });
+  r('POST /executions/{id}/messages', (c) => {
+    const e = exec(c.params.id!);
+    const text = String(c.body?.text ?? '').trim();
+    if (!text) throw fail(422, 'validation_failed', 'A message needs some text.');
+    // Like the service: no control, direction or zero-width characters (a newline and a tab are fine).
+    if (hasHidden(text)) throw fail(422, 'validation_failed', 'A message cannot hold control, direction or zero-width characters.', 'Remove them and send it again.');
+    if ([...text].length > 2000) throw fail(422, 'validation_failed', 'A message holds at most 2000 characters.', 'Shorten it or send it in parts.');
+    if (['completed', 'failed', 'cancelled', 'interrupted'].includes(e.state)) throw fail(409, 'invalid_state', `This execution is ${e.state}; it can no longer receive a message.`, 'Messages go to a running task.');
+    const list = messages.get(e.id) ?? [];
+    if (list.length >= 200) throw fail(409, 'message_limit', 'This task has had 200 messages already.', 'Cancel it and retry the task, or tell the agent another way.');
+    if (list.filter((m) => m.state === 'queued').length >= 10) throw fail(409, 'queue_full', 'Ten messages already wait for this task.', 'Wait until the agent has taken them.');
+    const m = { id: 'msg_' + Math.random().toString(36).slice(2, 12), seq: list.length + 1, text, state: 'queued' as 'queued' | 'delivered' | 'acknowledged' | 'expired', created_by: 'session:mock0001', created_at: iso(now()) };
+    list.push(m);
+    messages.set(e.id, list);
+    const changed = () => bus.emit('execution.changed', { execution_id: e.id, task_id: e.task_id, project_id: e.project_id, from: e.state, to: e.state });
+    changed();
+    // A running agent that is not waiting takes the message at its next tool call and confirms it a moment later; a waiting,
+    // paused or disconnected one leaves it queued, as the service does.
+    if (e.state === 'running' && !waitingSince(e)) {
+      setTimeout(() => { if (m.state === 'queued') { m.state = 'delivered'; changed(); } }, 1200);
+      setTimeout(() => { if (m.state === 'delivered') { m.state = 'acknowledged'; changed(); } }, 3200);
+    }
+    return ok(m, 201);
   });
   r('POST /executions/{id}/orphans/stop', (c) => {
     const e = exec(c.params.id!);

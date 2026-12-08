@@ -55,7 +55,10 @@ test.describe('the first line of a page', () => {
   test('the keyboard meets the line in the order it is drawn, and wide tabs wait for room', async ({ page }) => {
     await page.setViewportSize({ width: 1360, height: 900 });
     await open(page, '#/');
+    await expect(page.getByRole('button', { name: 'Pair phone' })).toBeEnabled(); // it waits for the settings, and a disabled button is skipped by Tab
     await page.getByRole('button', { name: 'Elevate' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Pair phone' })).toBeFocused(); // between Elevate and Register project since the Pair phone button
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: 'Register project' })).toBeFocused();
     await open(page, '#/projects/prj_docs/review');
@@ -305,7 +308,7 @@ test.describe('hover and motion', () => {
         seen.set(name, rest.bg);
       };
       await check('Release', cards.getByRole('button', { name: /^Release/ }));
-      await check('Retry', cards.getByRole('button', { name: /^Retry/ }));
+      await check('Retry', cards.getByRole('button', { name: /^Retry/ }).first());
       await check('Resolve', cards.getByRole('link', { name: /^Resolve/ }));
       await check('Open execution', cards.getByRole('link', { name: /^Open execution/ }));
       await open(page, '#/');

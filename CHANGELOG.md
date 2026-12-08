@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.3.1
+
+**Send a message to a running task**
+- On the execution page of a running task, a **Message to the agent** box queues text for the agent (up to 2000
+  characters, ten waiting at a time). Each message shows what really happened to it: **Queued**, **Delivered, not
+  confirmed** (Waves handed it over), **Confirmed by the agent**, or **Not delivered** (the execution ended first). At most 200 messages per execution, about 8000 characters handed over per hook call.
+  From a terminal: `waves execution say <execution id> "<text>"`.
+- The agent receives it through hooks that `waves agent connect` installs: after its next tool call, or at the end of
+  its turn (the turn then goes on instead of waiting). It can also read `pending_messages` in `waves_heartbeat` and
+  `waves_report_progress` and confirm with `acknowledged`. **Connect the project again** (run
+  `waves agent connect claude-code`, or **Connect again** on the Harnesses page) to add the new `PostToolUse` hook; a
+  connection made by 1.3.0 still gets messages when the agent reports progress. The Harnesses page and `waves doctor`
+  say so.
+- A message is text, never an approval. No MCP tool sends messages, and nothing in a message can approve a phase,
+  a workflow or a risky action. The agent sees who sent it (the dashboard or the command line), but it cannot prove it,
+  and a model may decide not to act on it. A message does not wake an agent that is idle and waiting for you: it arrives
+  with the agent's next tool call or next stop. Messages that were still queued when an execution ends are marked
+  **Not delivered**.
+- Messages are sent with the dashboard or the operator token on your machine. A signed-in browser, a phone included,
+  can send them without asking for the passphrase again, as it can already cancel or retry work. Message text is never
+  written to the audit log (only its id and length), and it refuses control, direction and zero-width characters.
+- **Pair phone** also sits in the top right of the Overview (it asks for your passphrase and shows the QR code, as in Settings).
+- **Retry in the dashboard for a blocked task.** A task that blocked after a disconnect, an interruption or a failed
+  execution now has a **Retry** button on its project card, in the Graph task pane, on the Executions page and on the
+  execution page. Before, a failed execution could only be retried from a terminal (`waves task retry`, which still
+  works). Waves still never reruns a task on its own.
+- A failed execution leaves the "Needs attention" list at once when its task is retried, without reloading the page.
+- Updating from 1.3.0 adds one table (a backup is made first). Going back to 1.3.0 afterwards needs `waves restore`
+  of that backup, because 1.3.0 cannot open the newer database.
+
 ## 1.3.0
 
 **Use the dashboard from a phone on the same network**

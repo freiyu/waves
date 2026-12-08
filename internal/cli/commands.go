@@ -685,6 +685,20 @@ func (e *Env) execution(ctx context.Context, args []string) error {
 			fmt.Fprint(e.Out, " Decide it in the approval inbox: waves approval list")
 		}
 		fmt.Fprintln(e.Out)
+	case "say":
+		// A message for the agent of a running task. It is text, never an approval: the agent gets it after its next
+		// tool call or at the end of its turn.
+		if len(args) < 3 {
+			return errUsage
+		}
+		var m contract.ExecutionMessage
+		if err := c.post(ctx, "/executions/"+url.PathEscape(args[1])+"/messages", map[string]string{"text": strings.Join(args[2:], " ")}, &m); err != nil {
+			return err
+		}
+		if asJSON {
+			return e.printJSON(m)
+		}
+		fmt.Fprintf(e.Out, "Queued message %s for %s. The agent gets it after its next tool call or at the end of its turn; it is not an approval.\n", m.ID, args[1])
 	case "logs":
 		if len(args) < 2 {
 			return errUsage
